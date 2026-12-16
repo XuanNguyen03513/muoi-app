@@ -63,6 +63,14 @@ fun BanDo(viTri: Location?, modifier: Modifier = Modifier) {
 
     AndroidView(modifier = modifier, factory = {
         khung.getMapAsync { m ->
+            // Ghi công OpenStreetMap phải nhìn thấy được: đưa lên góc trên, tránh bị bảng tốc độ phía dưới che.
+            val dp = ngu.resources.displayMetrics.density
+            val tren = (48 * dp).toInt()
+            m.uiSettings.logoGravity = android.view.Gravity.TOP or android.view.Gravity.START
+            m.uiSettings.setLogoMargins((8 * dp).toInt(), tren, 0, 0)
+            m.uiSettings.attributionGravity = android.view.Gravity.TOP or android.view.Gravity.END
+            m.uiSettings.setAttributionMargins(0, tren, (8 * dp).toInt(), 0)
+            m.uiSettings.isCompassEnabled = false
             m.cameraPosition = CameraPosition.Builder()
                 .target(LatLng(21.0285, 105.8542))   // Hồ Gươm, khi chưa có GPS
                 .zoom(12.0)

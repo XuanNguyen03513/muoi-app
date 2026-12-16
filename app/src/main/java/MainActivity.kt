@@ -186,6 +186,7 @@ fun ManHinhChinh() {
                 when {
                     !dangChay -> "Chưa bắt đầu"
                     tocDo != null -> "$tocDo km/h"
+                    gpsMoi -> "Đang bắt vệ tinh…"
                     viTri != null && !gpsMoi && tuoiGiay != null && tuoiGiay < 600 -> "Mất tín hiệu GPS"
                     else -> "Đang tìm GPS…"
                 },
@@ -193,7 +194,11 @@ fun ManHinhChinh() {
             )
             if (dangChay && gpsMoi) {
                 val saiSo = viTri?.takeIf { it.hasAccuracy() }?.accuracy?.roundToInt()
-                if (saiSo != null) Text("GPS chính xác khoảng ±$saiSo m", color = Color(0xFFB0BEC5), fontSize = 14.sp)
+                val tuVeTinh = viTri?.provider == LocationManager.GPS_PROVIDER || viTri?.hasSpeed() == true
+                if (saiSo != null) Text(
+                    if (tuVeTinh) "GPS chính xác khoảng ±$saiSo m" else "Vị trí tạm theo Wi-Fi/mạng, sai số ±$saiSo m",
+                    color = Color(0xFFB0BEC5), fontSize = 14.sp,
+                )
             }
             Button(
                 onClick = {

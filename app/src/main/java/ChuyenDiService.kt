@@ -50,13 +50,17 @@ class ChuyenDiService : Service(), LocationListener {
     private fun batDauNgheGps() {
         try {
             // Lấy vị trí gần nhất để bản đồ nhảy tới ngay, trong lúc chờ GPS bắt vệ tinh.
-            val cu = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)
-                .filter { gps.allProviders.contains(it) }
-                .mapNotNull { gps.getLastKnownLocation(it) }
-                .maxByOrNull { it.time }
+            val cacNguon = NGUON.filter { gps.allProviders.contains(it) }
+            val cu = cacNguon.mapNotNull { gps.getLastKnownLocation(it) }.maxByOrNull { it.time }
             if (cu != null && TrangThai.viTri.value == null) TrangThai.viTri.value = cu
 
-            gps.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, this, Looper.getMainLooper())
+            // Nghe cả ba nguồn: GPS (vệ tinh, chính xác nhất, có tốc độ),
+            // "fused" (Android tự gộp GPS + Wi-Fi + trạm điện thoại, Android 12 trở lên),
+            // và mạng (Wi-Fi/trạm điện thoại: có vị trí ngay cả trong nhà, nhưng kém chính xác).
+            if (cacNguon.isEmpty()) throw IllegalArgumentException()
+            for (nguon in cacNguon) {
+                gps.requestLocationUpdates(nguon, 1000L, 0f, this, Looper.getMainLooper())
+            }
             dangNghe = true
             TrangThai.loi.value = null
             TrangThai.dangChay.value = true
@@ -64,7 +68,7 @@ class ChuyenDiService : Service(), LocationListener {
             TrangThai.loi.value = "Muối chưa được cấp quyền vị trí."
             dungHan()
         } catch (e: IllegalArgumentException) {
-            TrangThai.loi.value = "Điện thoại không có GPS."
+            TrangThai.loi.value = "Điện thoại không có nguồn vị trí nào."
             dungHan()
         }
     }
@@ -94,7 +98,13 @@ class ChuyenDiService : Service(), LocationListener {
             .build()
     }
 
+    private var lucCoGps = 0L
+
     override fun onLocationChanged(viTri: Location) {
+        val laGps = viTri.provider == LocationManager.GPS_PROVIDER
+        if (laGps) lucCoGps = viTri.elapsedRealtimeNanos
+        // Đang có GPS tốt (dưới 5 giây) thì bỏ qua vị trí kém chính xác từ mạng, tránh chấm xe nhảy lung tung.
+        if (!laGps && lucCoGps != 0L && viTri.elapsedRealtimeNanos - lucCoGps < 5_000_000_000L) return
         TrangThai.viTri.value = viTri
     }
 
@@ -117,5 +127,7 @@ class ChuyenDiService : Service(), LocationListener {
     companion object {
         const val KENH = "chuyen_di"
         const val DUNG = "vn.muoi.troly.DUNG"
+        /** "fused" = LocationManager.FUSED_PROVIDER (Android 12+), viết bằng chữ để chạy được cả máy cũ. */
+        val NGUON = listOf(LocationManager.GPS_PROVIDER, "fused", LocationManager.NETWORK_PROVIDER)
     }
 }
