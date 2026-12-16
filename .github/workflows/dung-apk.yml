@@ -37,10 +37,11 @@ jobs:
           B=https://raw.githubusercontent.com/XuanNguyen03513/muoi-data/main/du_lieu/ha-noi
           curl -sfL -o "$RUNNER_TEMP/du_lieu/ha-noi/camera.json" "$B/camera.json" || true
           curl -sfL -o "$RUNNER_TEMP/du_lieu/ha-noi/toc_do.json.gz" "$B/toc_do.json.gz" || true
+          curl -sfL -o "$RUNNER_TEMP/du_lieu/ha-noi/bien_cam.json" "$B/bien_cam.json" || true
           echo "MUOI_DU_LIEU=$RUNNER_TEMP/du_lieu" >> "$GITHUB_ENV"
 
       - name: Thử bộ tính cảnh báo
-        run: gradle --no-daemon testReleaseUnitTest -i | grep -E "Camera:|Tốc độ:|Nạp |Khớp |khach=|Tìm đường:|FAILED|PASSED|tests completed" || true
+        run: gradle --no-daemon testReleaseUnitTest -i | grep -E "Camera:|Tốc độ:|Nạp |Khớp |khach=|Tìm đường:|Ngã tư:|FAILED|PASSED|tests completed" || true
 
       - name: Kết quả thử (dừng nếu có bài hỏng)
         run: gradle --no-daemon testReleaseUnitTest
