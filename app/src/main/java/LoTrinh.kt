@@ -94,6 +94,24 @@ object LoTrinh {
         if (saiSoLucTinh > 80f || lech > 120 + saiSo) tinh(den, l)
     }
 
+    /** Mở Google Maps tìm địa chỉ anh gõ (Google Maps tự tìm; Muối không lấy dữ liệu của Google). */
+    fun timTrongGoogleMaps(ngu: Context, chu: String): Boolean {
+        val q = Uri.encode(chu)
+        return try {
+            ngu.startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=$q"))
+                    .setPackage("com.google.android.apps.maps").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            ); true
+        } catch (e: Exception) {
+            try {
+                ngu.startActivity(
+                    Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps/search/?api=1&query=$q"))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                ); true
+            } catch (e2: Exception) { false }
+        }
+    }
+
     /** Mở Google Maps dẫn đường tới điểm đến (Google Maps tự chọn đường). */
     fun moGoogleMaps(ngu: Context, den: DiaDiem): Boolean {
         val dh = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=${den.lat},${den.lon}&mode=d"))

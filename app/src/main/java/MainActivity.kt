@@ -199,6 +199,8 @@ fun ManHinhChinh() {
     var coQuyen by remember { mutableStateOf(coQuyenViTri(ngu)) }
     /** Sau khi được cấp quyền thì mở luôn Google Maps (khi anh bấm "Đi – dẫn đường bằng Google Maps"). */
     var moMapsSau by remember { mutableStateOf(false) }
+    /** Địa chỉ cần mở trong Google Maps sau khi được cấp quyền (nút "Tìm bằng Google Maps"). */
+    var timMapsSau by remember { mutableStateOf<String?>(null) }
     var choBatDau by remember { mutableStateOf(false) }
 
     // Đồng hồ mỗi giây: để biết GPS có bị mất không và GPS của máy có đang bật không.
@@ -234,24 +236,28 @@ fun ManHinhChinh() {
             canhBao = null; canMoCaiDatApp = false
             batDauChuyenDi(ngu)
             if (moMapsSau) moMaps()
+            timMapsSau?.let { LoTrinh.timTrongGoogleMaps(ngu, it) }
         } else {
             canhBao = LOI_QUYEN; canMoCaiDatApp = true
         }
         moMapsSau = false
+        timMapsSau = null
         choBatDau = false
     }
     LaunchedEffect(Unit) { if (!coQuyenViTri(ngu)) xinQuyen.launch(quyenCanXin()) }
 
     /** Bắt đầu chuyến đi (dịch vụ chạy nền), xin quyền nếu còn thiếu. */
-    fun batDau(voiMaps: Boolean) {
+    fun batDau(voiMaps: Boolean, timMaps: String? = null) {
         val thieuThongBao = Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(ngu, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         if (coQuyenViTri(ngu) && !thieuThongBao) {
             if (!TrangThai.dangChay.value) batDauChuyenDi(ngu)
             if (voiMaps) moMaps()
+            if (timMaps != null && !LoTrinh.timTrongGoogleMaps(ngu, timMaps)) canhBao = "Không mở được Google Maps trên máy này."
         } else if (!choBatDau) {
             choBatDau = true
             moMapsSau = voiMaps
+            timMapsSau = timMaps
             xinQuyenRoiDi.launch(quyenCanXin())
         }
     }
@@ -304,7 +310,8 @@ fun ManHinhChinh() {
                 }
             }
             if (!dangChay) {
-                O_TimDiemDen(if (loi == null) Modifier.statusBarsPadding() else Modifier)
+                O_TimDiemDen(if (loi == null) Modifier.statusBarsPadding() else Modifier,
+                    timBangMaps = { batDau(voiMaps = false, timMaps = it) })
             }
         }
 
@@ -337,7 +344,7 @@ fun ManHinhChinh() {
 
 /** Ô "Đi đến đâu?": gõ tên, chọn từ danh sách gợi ý; ô trống thì hiện các điểm đến gần đây. */
 @Composable
-private fun O_TimDiemDen(modifier: Modifier) {
+private fun O_TimDiemDen(modifier: Modifier, timBangMaps: (String) -> Unit) {
     val ngu = LocalContext.current
     val tieuDiem = LocalFocusManager.current
     var chu by rememberSaveable { mutableStateOf("") }
@@ -426,6 +433,16 @@ private fun O_TimDiemDen(modifier: Modifier) {
                     .background(Color.White, RoundedCornerShape(14.dp))
                     .heightIn(max = 330.dp).verticalScroll(rememberScrollState())
             ) {
+                if (coChu) {
+                    Text(
+                        "🗺 Tìm bằng Google Maps (Muối vẫn cảnh báo camera)",
+                        color = Color(0xFF2E7D32), fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.fillMaxWidth().clickable {
+                            tieuDiem.clearFocus(); moDanhSach = false
+                            timBangMaps(chu.trim())
+                        }.padding(14.dp),
+                    )
+                }
                 if (coChu && chinhXac.isEmpty()) {
                     Text(
                         if (dangTimChinhXac) "Đang tìm đúng địa chỉ…" else "🔍 Tìm đúng địa chỉ này (hoặc bấm nút Tìm trên bàn phím)",
