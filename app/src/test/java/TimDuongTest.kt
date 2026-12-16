@@ -67,6 +67,48 @@ class TimDuongTest {
         assertEquals("12 Phố Huế", ds[1].ten)
     }
 
+    @Test fun diaChiDayDu_boSoNhaVaTo_thuBotDan() {
+        val (cach, so) = TimDuong.cachThuDiaChi("số 84, đường Yên Bình, Yên Nghĩa, Hà Nội")
+        assertEquals("84", so)
+        assertEquals(listOf("đường Yên Bình, Yên Nghĩa, Hà Nội", "đường Yên Bình, Hà Nội", "đường Yên Bình"), cach)
+
+        val (cach2, so2) = TimDuong.cachThuDiaChi("Số 12 Hoà Bình, Tổ Hoà Bình, P. Yên Nghĩa, TP. Hà Nội, Việt Nam")
+        assertEquals("12", so2)
+        assertEquals("Hoà Bình, Phường Yên Nghĩa, Hà Nội", cach2[0])
+
+        val (cach3, so3) = TimDuong.cachThuDiaChi("Ngõ 66 Yên Bình, Yên Nghĩa, Hà Nội")
+        assertEquals(null, so3)
+        assertTrue("Yên Bình, Yên Nghĩa, Hà Nội" in cach3)
+        assertEquals("Ngõ 66 Yên Bình, Yên Nghĩa, Hà Nội", cach3[0])
+
+        val (cach4, so4) = TimDuong.cachThuDiaChi("Ngõ 66, Yên Bình, Hà Nội")
+        assertEquals(null, so4)
+        assertTrue("Yên Bình, Hà Nội" in cach4)
+
+        val (cach5, so5) = TimDuong.cachThuDiaChi("Hồ Gươm")
+        assertEquals(null, so5)
+        assertEquals(listOf("Hồ Gươm"), cach5)
+    }
+
+    @Test fun docNominatim_ghiChuSoNha() {
+        val json = """[{"name":"Đường Yên Bình","display_name":"Đường Yên Bình, Phường Yên Nghĩa, Hà Nội, 13400, Việt Nam",
+            "lat":"20.9447027","lon":"105.7216886"}]"""
+        val ds = TimDuong.docNominatim(json, "84")
+        assertEquals(1, ds.size)
+        assertEquals("Đường Yên Bình", ds[0].ten)
+        assertTrue(ds[0].diaChi.endsWith("Phường Yên Nghĩa, Hà Nội"))
+        assertTrue(ds[0].diaChi.contains("chưa có số 84"))
+        assertEquals(20.9447027, ds[0].lat, 1e-7)
+    }
+
+    @Test fun photon_boDuongSatDangXay() {
+        val json = """{"features":[{"properties":{"name":"Đường sắt đô thị số 8","osm_key":"railway","osm_value":"construction"},
+            "geometry":{"coordinates":[105.77,21.04]}},
+            {"properties":{"name":"Đường Yên Bình","osm_key":"highway","osm_value":"residential","city":"Hà Nội"},
+            "geometry":{"coordinates":[105.72,20.94]}}]}"""
+        assertEquals(listOf("Đường Yên Bình"), TimDuong.docDiaDiem(json).map { it.ten })
+    }
+
     @Test fun cameraTrenTuyen_chiLayCameraSatDuong_theoThuTu() {
         val t = tuyenThang()
         val mKinh = 111_320.0 * Math.cos(Math.toRadians(21.0))
@@ -112,6 +154,8 @@ class TimDuongTest {
         println("Tìm đường: tìm thấy '${den.ten}' – ${den.diaChi} (${den.lat}, ${den.lon})")
         val cacTuyen = try { TimDuong.timTuyen(21.0455, 105.7835, den.lat, den.lon) } catch (e: Exception) { null }
         Assume.assumeTrue(cacTuyen != null && cacTuyen.isNotEmpty())
+        val diaChi = try { TimDuong.timChinhXac("số 84, đường Yên Bình, Yên Nghĩa, Hà Nội", 21.03, 105.78) } catch (e: Exception) { null }
+        println("Tìm đường: địa chỉ đầy đủ -> " + diaChi?.joinToString { "${it.ten} (${it.diaChi})" })
         val kho = KhoDuLieu(DocDuLieu.camera(tep!!.readText()), emptyList())
         for ((i, t) in cacTuyen!!.withIndex()) {
             val cam = TimDuong.cameraTrenTuyen(t, kho)
