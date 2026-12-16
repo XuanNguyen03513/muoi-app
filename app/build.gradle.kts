@@ -17,6 +17,8 @@ android {
         targetSdk = 35
         versionCode = soLanDung
         versionName = "1.0.$soLanDung"
+        // Chỉ giữ mã cho điện thoại thật (ARM). Bỏ phần cho máy giả lập: file cài nhẹ đi gần một nửa.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
     signingConfigs {
