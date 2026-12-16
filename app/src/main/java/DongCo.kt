@@ -8,6 +8,9 @@ class Diem(
     val huong: Double?,        // độ, null = chưa biết (đứng yên)
     val lucMs: Long,           // thời điểm, mili giây
     val saiSoM: Double = 10.0,
+    /** Thứ trong tuần (0 = thứ Hai) và phút trong ngày, giờ Việt Nam: để biết biển cấm theo giờ có đang áp dụng. */
+    val thu: Int? = null,
+    val phut: Int? = null,
 )
 
 /** Những điều bộ tính muốn Muối nói hoặc hiện lên màn hình. */
@@ -15,12 +18,16 @@ sealed class SuKien {
     /** buoc: 1 = cảnh báo xa (500 m, hoặc 800 m khi trên 90 km/h), 2 = gần (200 m), 3 = vừa qua. */
     class CameraPhiaTruoc(val camera: Camera, val khoangCachM: Int, val buoc: Int) : SuKien()
     class QuaTocDo(val gioiHan: Int, val tocDo: Int, val laUocTinh: Boolean, val gap: Boolean) : SuKien()
+    /** Sắp tới ngã tư có biển cấm đang áp dụng và/hoặc làn chỉ để rẽ. denPhut: giờ hết cấm (phút trong ngày) nếu biển theo giờ. */
+    class NgaTuPhiaTruoc(val diem: DiemCam, val khoangCachM: Int, val cam: List<LuatCam>, val lan: List<String>?, val denPhut: Int?) : SuKien()
 }
 
 /** Tình hình hiện tại để vẽ lên màn hình. */
 class TinhHinh(
     val gioiHan: Int?, val laUocTinh: Boolean,
     val cameraToi: Camera?, val khoangCachCameraM: Int?,
+    /** Dòng nhắc ngã tư sắp tới, ví dụ "Cấm rẽ trái · 280 m". */
+    val ngaTu: String? = null,
 )
 
 /**
@@ -37,6 +44,7 @@ class DongCo(private val kho: KhoDuLieu) {
     private class TheoDoi(var buocDaBao: Int = 0, var ganNhatM: Double = Double.MAX_VALUE, var daBaoQua: Boolean = false)
 
     private val theoDoi = HashMap<String, TheoDoi>()
+    private val ngaTu = NhacNgaTu(kho)
     private var doanHienTai: DoanDuong? = null
     private var lucBatDauVuot: Long? = null
     private var lucNhacTocDo: Long? = null
@@ -116,7 +124,13 @@ class DongCo(private val kho: KhoDuLieu) {
             }
         }
 
-        tinhHinh = TinhHinh(doan?.gioiHan, doan?.laUocTinh ?: false, c, c?.let { toiM.toInt() })
+        // ---- Ngã tư phía trước: biển cấm rẽ, cấm quay đầu, làn chỉ để rẽ ----
+        ngaTu.xuLy(d, coHuong)?.let { ra.add(it) }
+        val nt = ngaTu.dangToi?.let { (diem, m) ->
+            MoTaNgaTu.ngan(diem, diem.cam.filter { it.apDung(d.thu, d.phut) }) + " · " + m + " m"
+        }
+
+        tinhHinh = TinhHinh(doan?.gioiHan, doan?.laUocTinh ?: false, c, c?.let { toiM.toInt() }, nt)
         return ra
     }
 

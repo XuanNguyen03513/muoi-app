@@ -147,6 +147,45 @@ class CauNoi(private val ngauNhien: java.util.Random = java.util.Random()) {
         })
     }
 
+    /**
+     * Nhắc trước ngã tư, ví dụ:
+     * "Phía trước 300 mét cấm rẽ trái và cấm quay đầu, cấm đến 9 giờ. Làn phải cùng chỉ rẽ phải, đi thẳng thì anh tránh làn đó."
+     */
+    fun ngaTu(s: SuKien.NgaTuPhiaTruoc): String {
+        val m = lamTronMet(s.khoangCachM)
+        val dau = if (cheDoThat == CheDo.NGHIEM_TUC) "$m mét," else "Phía trước $m mét"
+        val cau = ArrayList<String>()
+        if (s.cam.isNotEmpty()) {
+            var c = "$dau " + MoTaNgaTu.moTaCam(s.cam, s.diem.ten)
+            s.denPhut?.let { c += ", cấm đến " + chuGio(it) }
+            cau.add(c)
+        }
+        val lan = s.lan
+        if (lan != null) {
+            val (chiRe, soLan) = MoTaNgaTu.lanChiRe(lan)
+            if (chiRe.isNotEmpty()) {
+                val tranh = if (soLan > 1) "đi thẳng thì anh tránh các làn đó" else "đi thẳng thì anh tránh làn đó"
+                val l = MoTaNgaTu.noi(chiRe) + ", " + tranh
+                cau.add(if (cau.isEmpty()) "$dau, $l" else l.replaceFirstChar { it.uppercase() })
+            }
+        }
+        var ra = cau.joinToString(". ") + "."
+        if (cheDoThat == CheDo.HAI_HUOC && s.cam.isNotEmpty()) {
+            ra += " " + chon("nga_tu_dua", listOf(
+                "Rẽ bậy là mất tiền đó $biDanh.", "Theo biển mà đi cho lành nha.",
+                "Camera ngã tư soi kỹ lắm đó.", "Muối nhắc trước rồi nhé.",
+            ))
+        }
+        return ra
+    }
+
+    /** 570 phút -> "9 giờ 30"; 540 -> "9 giờ"; 1440 -> "hết ngày". */
+    private fun chuGio(phut: Int) = when {
+        phut >= 1440 -> "hết ngày"
+        phut % 60 == 0 -> "${phut / 60} giờ"
+        else -> "${phut / 60} giờ ${phut % 60}"
+    }
+
     private fun tenLoai(loai: String) = when (loai) {
         "den_do" -> "camera đèn đỏ"
         "toc_do" -> "camera tốc độ"

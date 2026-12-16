@@ -583,6 +583,11 @@ private fun BangChuyenDi(
         )
         if (cam.moTa.isNotEmpty()) Text(cam.moTa, color = Color.White, fontSize = 15.sp, textAlign = TextAlign.Center)
     }
+    val ngaTu = th?.ngaTu
+    if (dangChay && ngaTu != null) {
+        Text(ngaTu, color = Color(0xFFFF8A65), fontSize = 18.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+            maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
     Row(verticalAlignment = Alignment.CenterVertically) {
         val gioiHan = th?.gioiHan
         if (dangChay && gioiHan != null) {

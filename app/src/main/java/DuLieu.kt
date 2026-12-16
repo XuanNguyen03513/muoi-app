@@ -38,9 +38,10 @@ class DoanDuong(
  * Kho dữ liệu trong bộ nhớ, có chia ô lưới 0,01 độ (khoảng 1,1 km) để tìm nhanh những gì ở gần xe.
  * Không phụ thuộc Android, để thử được trên máy tính.
  */
-class KhoDuLieu(val cameras: List<Camera>, val doan: List<DoanDuong>) {
+class KhoDuLieu(val cameras: List<Camera>, val doan: List<DoanDuong>, val bienCam: List<DiemCam> = emptyList()) {
     private val oCamera = HashMap<Long, MutableList<Camera>>()
     private val oDoan = HashMap<Long, MutableList<DoanDuong>>()
+    private val oBienCam = HashMap<Long, MutableList<DiemCam>>()
 
     init {
         for (c in cameras) oCamera.getOrPut(khoa(c.lat, c.lon)) { ArrayList(2) }.add(c)
@@ -53,10 +54,19 @@ class KhoDuLieu(val cameras: List<Camera>, val doan: List<DoanDuong>) {
             }
             for (k in daGan) oDoan.getOrPut(k) { ArrayList(4) }.add(d)
         }
+        for (b in bienCam) {
+            val daGan = HashSet<Long>()
+            for (i in b.laDuong.indices) {
+                daGan.add(khoa(b.laDuong[i], b.loDuong[i]))
+                if (i > 0) daGan.add(khoa((b.laDuong[i] + b.laDuong[i - 1]) / 2, (b.loDuong[i] + b.loDuong[i - 1]) / 2))
+            }
+            for (k in daGan) oBienCam.getOrPut(k) { ArrayList(2) }.add(b)
+        }
     }
 
     fun cameraGan(lat: Double, lon: Double): List<Camera> = lanCan(oCamera, lat, lon)
     fun doanGan(lat: Double, lon: Double): List<DoanDuong> = lanCan(oDoan, lat, lon).distinct()
+    fun bienCamGan(lat: Double, lon: Double): List<DiemCam> = lanCan(oBienCam, lat, lon).distinct()
 
     private fun <T> lanCan(bang: Map<Long, List<T>>, lat: Double, lon: Double): List<T> {
         val r = ArrayList<T>()
@@ -68,7 +78,7 @@ class KhoDuLieu(val cameras: List<Camera>, val doan: List<DoanDuong>) {
     private fun khoa(lat: Double, lon: Double) = Math.floor(lat * 100).toLong() * 100000 + Math.floor(lon * 100).toLong()
 
     companion object {
-        fun gop(cac: List<KhoDuLieu>) = KhoDuLieu(cac.flatMap { it.cameras }, cac.flatMap { it.doan })
+        fun gop(cac: List<KhoDuLieu>) = KhoDuLieu(cac.flatMap { it.cameras }, cac.flatMap { it.doan }, cac.flatMap { it.bienCam })
     }
 }
 
@@ -167,6 +177,9 @@ class TaiDuLieu(private val thuMuc: File) {
             try {
                 taiNeuKhac(k.getString("tep"), k.getString("sha256"), File(tm, "camera.json"), true)
                 taiNeuKhac(k.getString("tep_toc_do"), k.getString("sha256_toc_do"), File(tm, "toc_do.json.gz"), coWifi)
+                // Biển cấm rẽ, cấm quay đầu, mũi tên làn (nhẹ, vài trăm KB): tải mỗi khi có bản mới.
+                val tepBien = k.optString("tep_bien_cam")
+                if (tepBien.isNotEmpty()) taiNeuKhac(tepBien, k.getString("sha256_bien_cam"), File(tm, "bien_cam.json"), true)
             } catch (e: Exception) {
                 loi.add("$ma: ${e.message ?: e.javaClass.simpleName}")
             }
@@ -192,7 +205,10 @@ class TaiDuLieu(private val thuMuc: File) {
             val td = File(tm, "toc_do.json.gz").takeIf { it.exists() }?.let {
                 try { DocDuLieu.tocDo(it.readBytes()) } catch (e: Exception) { emptyList() }
             }.orEmpty()
-            KhoDuLieu(cam, td)
+            val bc = File(tm, "bien_cam.json").takeIf { it.exists() }?.let {
+                try { DocBienCam.doc(it.readText()) } catch (e: Exception) { emptyList() }
+            }.orEmpty()
+            KhoDuLieu(cam, td, bc)
         }
         return KhoDuLieu.gop(cac)
     }

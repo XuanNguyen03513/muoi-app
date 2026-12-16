@@ -135,12 +135,15 @@ class ChuyenDiService : Service(), LocationListener {
             huong = if (l.hasBearing() && l.hasSpeed() && l.speed > 1.5f) l.bearing.toDouble() else null,
             lucMs = l.elapsedRealtimeNanos / 1_000_000,
             saiSoM = if (l.hasAccuracy()) l.accuracy.toDouble() else 50.0,
+            thu = GIO_VN.run { timeInMillis = System.currentTimeMillis(); (get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7 },
+            phut = GIO_VN.run { get(java.util.Calendar.HOUR_OF_DAY) * 60 + get(java.util.Calendar.MINUTE) },
         )
         val suKien = try { dc.xuLy(d) } catch (e: Exception) { emptyList() }
         TrangThai.tinhHinh.value = dc.tinhHinh
         for (s in suKien) when (s) {
             is SuKien.CameraPhiaTruoc -> giong?.noi(cauNoi.camera(s), gap = s.buoc == 2)
             is SuKien.QuaTocDo -> giong?.noi(cauNoi.tocDo(s), gap = s.gap)
+            is SuKien.NgaTuPhiaTruoc -> giong?.noi(cauNoi.ngaTu(s))
         }
     }
 
@@ -169,6 +172,8 @@ class ChuyenDiService : Service(), LocationListener {
 
     companion object {
         const val KENH = "chuyen_di"
+        /** Đồng hồ giờ Việt Nam, để biết biển cấm theo giờ (giờ cao điểm) có đang áp dụng. */
+        private val GIO_VN: java.util.Calendar = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Asia/Ho_Chi_Minh"))
         const val DUNG = "vn.muoi.troly.DUNG"
         /** "fused" = LocationManager.FUSED_PROVIDER (Android 12+), viết bằng chữ để chạy được cả máy cũ. */
         val NGUON = listOf(LocationManager.GPS_PROVIDER, "fused", LocationManager.NETWORK_PROVIDER)
