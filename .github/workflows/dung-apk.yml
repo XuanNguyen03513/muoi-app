@@ -40,7 +40,7 @@ jobs:
           echo "MUOI_DU_LIEU=$RUNNER_TEMP/du_lieu" >> "$GITHUB_ENV"
 
       - name: Thử bộ tính cảnh báo
-        run: gradle --no-daemon testReleaseUnitTest -i | grep -E "Camera:|Tốc độ:|Nạp |Khớp |khach=|FAILED|PASSED|tests completed" || true
+        run: gradle --no-daemon testReleaseUnitTest -i | grep -E "Camera:|Tốc độ:|Nạp |Khớp |khach=|Tìm đường:|FAILED|PASSED|tests completed" || true
 
       - name: Kết quả thử (dừng nếu có bài hỏng)
         run: gradle --no-daemon testReleaseUnitTest
