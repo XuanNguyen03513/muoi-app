@@ -52,7 +52,7 @@ class NgaTuTest {
         val kho = KhoDuLieu(emptyList(), emptyList(), listOf(ngaTu(listOf(LuatCam("no_u_turn", null, "")))))
         assertEquals(0, suKienNgaTu(chay(DongCo(kho), 600, 0, 40.0, 180.0)).size)
         val khoSongSong = KhoDuLieu(emptyList(), emptyList(),
-            listOf(ngaTu(listOf(LuatCam("no_u_turn", null, ""))), lechDongM = 200.0)))
+            listOf(ngaTu(listOf(LuatCam("no_u_turn", null, "")), lechDongM = 200.0)))
         assertEquals(0, suKienNgaTu(chay(DongCo(khoSongSong), 0, 600, 40.0, 0.0)).size)
     }
 
