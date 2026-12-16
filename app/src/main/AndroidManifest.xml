@@ -11,6 +11,14 @@
 
     <uses-feature android:name="android.hardware.location.gps" android:required="true" />
 
+    <!-- Android 11+: phải khai báo thì mới thấy được bộ đọc chữ (giọng nói) của Google. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <package android:name="com.google.android.tts" />
+    </queries>
+
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
