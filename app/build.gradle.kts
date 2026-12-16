@@ -67,4 +67,8 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     // Bản đồ: MapLibre (mã mở, giấy phép BSD), nền bản đồ OpenFreeMap (dữ liệu OSM, miễn phí).
     implementation("org.maplibre.gl:android-sdk:11.8.0")
+
+    // Chỉ dùng khi thử tự động trên máy chủ, không nằm trong app.
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }
