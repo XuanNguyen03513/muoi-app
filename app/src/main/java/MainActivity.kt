@@ -17,6 +17,12 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -113,6 +119,11 @@ fun ManHinhChinh() {
     val viTri by TrangThai.viTri.collectAsState()
     val dangChay by TrangThai.dangChay.collectAsState()
     val loiDichVu by TrangThai.loi.collectAsState()
+    val loiGiong by TrangThai.loiGiong.collectAsState()
+    val tinhHinh by TrangThai.tinhHinh.collectAsState()
+    val moTaDuLieu by TrangThai.moTaDuLieu.collectAsState()
+    val cameras by TrangThai.cameras.collectAsState()
+    LaunchedEffect(Unit) { DuLieuChung.napNeuCan(ngu) }
     var canhBao by remember { mutableStateOf<String?>(null) }
     var canMoCaiDatApp by remember { mutableStateOf(false) }
 
@@ -142,13 +153,14 @@ fun ManHinhChinh() {
     }
 
     Box(Modifier.fillMaxSize()) {
-        BanDo(viTri, Modifier.fillMaxSize())
+        BanDo(viTri, cameras, Modifier.fillMaxSize())
 
         // Thông báo lỗi ở trên cùng.
         val loi = when {
             !gpsBat -> "GPS (Vị trí) của điện thoại đang TẮT. Anh bấm để bật."
             canhBao != null -> canhBao
             loiDichVu != null -> loiDichVu
+            loiGiong != null -> loiGiong
             else -> null
         }
         if (loi != null) {
@@ -162,6 +174,11 @@ fun ManHinhChinh() {
                     TextButton(onClick = { ngu.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }) {
                         Text("Mở cài đặt Vị trí", color = Vang, fontSize = 17.sp)
                     }
+                } else if (loiGiong != null && canhBao == null && loiDichVu == null) {
+                    TextButton(onClick = {
+                        try { ngu.startActivity(Intent("com.android.settings.TTS_SETTINGS")) }
+                        catch (e: Exception) { ngu.startActivity(Intent(Settings.ACTION_SETTINGS)) }
+                    }) { Text("Mở cài đặt giọng đọc", color = Vang, fontSize = 17.sp) }
                 } else if (canMoCaiDatApp) {
                     TextButton(onClick = {
                         ngu.startActivity(
@@ -182,6 +199,22 @@ fun ManHinhChinh() {
             val tuoiGiay = viTri?.let { (bayGio - it.elapsedRealtimeNanos) / 1_000_000_000L }
             val gpsMoi = tuoiGiay != null && tuoiGiay <= GPS_CU_GIAY
             val tocDo = viTri?.takeIf { gpsMoi && it.hasSpeed() }?.let { (it.speed * 3.6f).roundToInt() }
+            val th = tinhHinh
+            val cam = th?.cameraToi
+            val camM = th?.khoangCachCameraM
+            if (dangChay && cam != null && camM != null) {
+                Text(
+                    tenCamera(cam.loai) + " · " + camM + " m" + (if (cam.tinCay == "thap") " (chưa chắc)" else ""),
+                    color = Vang, fontSize = 22.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                )
+                if (cam.moTa.isNotEmpty()) Text(cam.moTa, color = Color.White, fontSize = 15.sp, textAlign = TextAlign.Center)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val gioiHan = th?.gioiHan
+                if (dangChay && gioiHan != null) {
+                    BienToc(gioiHan, th?.laUocTinh == true)
+                    Spacer(Modifier.width(16.dp))
+                }
             Text(
                 when {
                     !dangChay -> "Chưa bắt đầu"
@@ -192,6 +225,7 @@ fun ManHinhChinh() {
                 },
                 color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.Bold,
             )
+            }
             if (dangChay && gpsMoi) {
                 val saiSo = viTri?.takeIf { it.hasAccuracy() }?.accuracy?.roundToInt()
                 val tuVeTinh = viTri?.provider == LocationManager.GPS_PROVIDER || viTri?.hasSpeed() == true
@@ -231,6 +265,27 @@ fun ManHinhChinh() {
                     fontSize = 24.sp, color = if (dangChay) Color.White else XanhDam,
                 )
             }
+            Text(moTaDuLieu, color = Color(0xFF90A4AE), fontSize = 12.sp, textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 6.dp))
         }
+    }
+}
+
+fun tenCamera(loai: String) = when (loai) {
+    "den_do" -> "Camera đèn đỏ"
+    "toc_do" -> "Camera tốc độ"
+    "di_dong" -> "Điểm bắn tốc độ"
+    else -> "Camera phạt nguội"
+}
+
+/** Biển giới hạn tốc độ: viền đỏ, số đen. Viền xám và dấu "~" khi là mức ước tính theo luật chung. */
+@Composable
+fun BienToc(gioiHan: Int, laUocTinh: Boolean) {
+    Box(
+        Modifier.size(64.dp).background(Color.White, CircleShape)
+            .border(7.dp, if (laUocTinh) Color(0xFF9E9E9E) else Color(0xFFD32F2F), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text((if (laUocTinh) "~" else "") + gioiHan, color = Color.Black, fontSize = 22.sp, fontWeight = FontWeight.Bold)
     }
 }

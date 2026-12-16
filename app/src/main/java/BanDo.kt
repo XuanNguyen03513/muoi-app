@@ -26,13 +26,17 @@ import org.maplibre.android.style.layers.PropertyFactory.circleRadius
 import org.maplibre.android.style.layers.PropertyFactory.circleStrokeColor
 import org.maplibre.android.style.layers.PropertyFactory.circleStrokeWidth
 import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.geojson.Feature
+import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.Point
+import org.maplibre.android.style.expressions.Expression
+import org.maplibre.android.style.layers.PropertyFactory.circleOpacity
 
 /** Nền bản đồ OpenFreeMap: dữ liệu OpenStreetMap, miễn phí, không cần khóa. */
 const val NEN_BAN_DO = "https://tiles.openfreemap.org/styles/liberty"
 
 @Composable
-fun BanDo(viTri: Location?, modifier: Modifier = Modifier) {
+fun BanDo(viTri: Location?, cameras: List<Camera>, modifier: Modifier = Modifier) {
     val ngu = LocalContext.current
     val vongDoi = LocalLifecycleOwner.current.lifecycle
     val khung = remember { MapView(ngu).apply { onCreate(null) } }
@@ -76,6 +80,29 @@ fun BanDo(viTri: Location?, modifier: Modifier = Modifier) {
                 .zoom(12.0)
                 .build()
             m.setStyle(Style.Builder().fromUri(NEN_BAN_DO)) { kieu ->
+                // Chấm camera: đỏ = đèn đỏ, cam = tốc độ, tím = phạt nguội/giám sát. Chấm nhạt = chưa chắc.
+                kieu.addSource(GeoJsonSource("camera"))
+                kieu.addLayer(
+                    CircleLayer("camera", "camera").withProperties(
+                        circleRadius(6f),
+                        circleColor(
+                            Expression.match(
+                                Expression.get("loai"), Expression.literal("#8E24AA"),
+                                Expression.stop("den_do", "#E53935"),
+                                Expression.stop("toc_do", "#FB8C00"),
+                                Expression.stop("di_dong", "#FB8C00"),
+                            )
+                        ),
+                        circleOpacity(
+                            Expression.match(
+                                Expression.get("tin_cay"), Expression.literal(1.0f),
+                                Expression.stop("thap", 0.45f),
+                            )
+                        ),
+                        circleStrokeWidth(1.5f),
+                        circleStrokeColor("#FFFFFF"),
+                    )
+                )
                 kieu.addSource(GeoJsonSource("xe"))
                 kieu.addLayer(
                     CircleLayer("xe", "xe").withProperties(
@@ -90,6 +117,17 @@ fun BanDo(viTri: Location?, modifier: Modifier = Modifier) {
         }
         khung
     })
+
+    LaunchedEffect(cameras, banDo) {
+        val m = banDo ?: return@LaunchedEffect
+        val ds = cameras.map { c ->
+            Feature.fromGeometry(Point.fromLngLat(c.lon, c.lat)).apply {
+                addStringProperty("loai", c.loai)
+                addStringProperty("tin_cay", c.tinCay)
+            }
+        }
+        m.style?.getSourceAs<GeoJsonSource>("camera")?.setGeoJson(FeatureCollection.fromFeatures(ds))
+    }
 
     LaunchedEffect(viTri, banDo) {
         val m = banDo ?: return@LaunchedEffect

@@ -1,0 +1,142 @@
+package vn.muoi.troly
+
+/** Một lần đọc vị trí, không phụ thuộc Android (để thử được trên máy tính). */
+class Diem(
+    val lat: Double,
+    val lon: Double,
+    val tocDoKmh: Double?,     // null = chưa biết (vị trí từ Wi-Fi/mạng)
+    val huong: Double?,        // độ, null = chưa biết (đứng yên)
+    val lucMs: Long,           // thời điểm, mili giây
+    val saiSoM: Double = 10.0,
+)
+
+/** Những điều bộ tính muốn Muối nói hoặc hiện lên màn hình. */
+sealed class SuKien {
+    /** buoc: 1 = cảnh báo xa (500 m, hoặc 800 m khi trên 90 km/h), 2 = gần (200 m), 3 = vừa qua. */
+    class CameraPhiaTruoc(val camera: Camera, val khoangCachM: Int, val buoc: Int) : SuKien()
+    class QuaTocDo(val gioiHan: Int, val tocDo: Int, val laUocTinh: Boolean, val gap: Boolean) : SuKien()
+}
+
+/** Tình hình hiện tại để vẽ lên màn hình. */
+class TinhHinh(
+    val gioiHan: Int?, val laUocTinh: Boolean,
+    val cameraToi: Camera?, val khoangCachCameraM: Int?,
+)
+
+/**
+ * Bộ tính cảnh báo. Mỗi lần có vị trí mới thì gọi xuLy().
+ *
+ * Camera: dữ liệu không ghi camera nhìn hướng nào, nên chỉ báo khi camera nằm PHÍA TRƯỚC đầu xe
+ * (lệch dưới 35°) và khoảng cách đang giảm. Mỗi camera báo tối đa 3 lần: xa, gần, đã qua.
+ * Đi xa hơn 1,5 km thì quên camera đó, để lần sau quay lại vẫn được báo.
+ *
+ * Tốc độ: tìm đoạn đường gần nhất (trong 25 m) có hướng trùng hướng xe. Vượt giới hạn quá 5 km/h
+ * liên tục 3 giây thì nhắc; còn vượt thì 30 giây nhắc lại. Vượt quá 20 km/h là nhắc gấp.
+ */
+class DongCo(private val kho: KhoDuLieu) {
+    private class TheoDoi(var buocDaBao: Int = 0, var ganNhatM: Double = Double.MAX_VALUE, var daBaoQua: Boolean = false)
+
+    private val theoDoi = HashMap<String, TheoDoi>()
+    private var doanHienTai: DoanDuong? = null
+    private var lucBatDauVuot: Long? = null
+    private var lucNhacTocDo: Long? = null
+    private var lanDoanKhac = 0
+
+    var tinhHinh = TinhHinh(null, false, null, null); private set
+
+    fun xuLy(d: Diem): List<SuKien> {
+        val ra = ArrayList<SuKien>()
+        val tocDo = d.tocDoKmh ?: 0.0
+        val coHuong = d.huong != null && tocDo >= 8   // dưới 8 km/h hướng GPS rất nhiễu
+
+        // ---- Giới hạn tốc độ của đoạn đường đang đi ----
+        if (coHuong && d.saiSoM <= 30) {
+            val moi = timDoan(d)
+            if (moi === doanHienTai || doanHienTai == null) { doanHienTai = moi ?: doanHienTai; lanDoanKhac = 0 }
+            else if (moi != null && ++lanDoanKhac >= 2) { doanHienTai = moi; lanDoanKhac = 0 }  // đổi đường phải thấy 2 lần liên tiếp
+            else if (moi == null && ++lanDoanKhac >= 5) { doanHienTai = null; lanDoanKhac = 0 }
+        }
+        val doan = doanHienTai
+        if (doan != null && d.tocDoKmh != null) {
+            val vuot = tocDo - doan.gioiHan
+            if (vuot > 5) {
+                val batDau = lucBatDauVuot ?: d.lucMs.also { lucBatDauVuot = it }
+                val du3Giay = d.lucMs - batDau >= 3000
+                val gap = vuot > 20
+                val choNhacLai = if (gap) 15_000 else 30_000
+                if (du3Giay && d.lucMs - (lucNhacTocDo ?: Long.MIN_VALUE / 2) >= choNhacLai) {
+                    ra.add(SuKien.QuaTocDo(doan.gioiHan, tocDo.toInt(), doan.laUocTinh, gap))
+                    lucNhacTocDo = d.lucMs
+                }
+            } else lucBatDauVuot = null
+        }
+
+        // ---- Camera phía trước ----
+        val nguongXa = if (tocDo > 90) 800.0 else 500.0
+        var toi: Camera? = null; var toiM = Double.MAX_VALUE
+        val ganDay = kho.cameraGan(d.lat, d.lon)
+        val conGan = HashSet<String>()
+        for (c in ganDay) {
+            val m = HinhHoc.khoangCach(d.lat, d.lon, c.lat, c.lon)
+            if (m > 1500) continue
+            conGan.add(c.id)
+            val td = theoDoi.getOrPut(c.id) { TheoDoi() }
+            val lech = if (coHuong) HinhHoc.lech(d.huong!!, HinhHoc.huong(d.lat, d.lon, c.lat, c.lon)) else 180.0
+            // Phía trước: lệch hướng nhỏ VÀ cách đường thẳng trước đầu xe không quá 120 m
+            // (bớt báo nhầm camera ở đường song song).
+            val lechNgangM = m * Math.sin(Math.toRadians(lech))
+            val phiaTruoc = coHuong && lech <= (if (m < 80) 60.0 else 35.0) && lechNgangM <= 120
+            val dangToiGan = m < td.ganNhatM + 5
+            if (m < td.ganNhatM) td.ganNhatM = m
+
+            if (phiaTruoc && dangToiGan && m < toiM) { toi = c; toiM = m }
+
+            // Đã qua: từng tới gần dưới 80 m, nay đã xa hơn chỗ gần nhất 40 m (hoặc camera đã ở sau lưng).
+            if (td.buocDaBao >= 1 && !td.daBaoQua && td.ganNhatM < 80 &&
+                (m > td.ganNhatM + 40 || (coHuong && m < 150 && HinhHoc.lech(d.huong!!, HinhHoc.huong(d.lat, d.lon, c.lat, c.lon)) > 110))
+            ) {
+                td.daBaoQua = true
+                ra.add(SuKien.CameraPhiaTruoc(c, m.toInt(), 3))
+            }
+        }
+        // Quên camera đã ra xa (ngoài 1,5 km).
+        theoDoi.keys.retainAll(conGan)
+
+        val c = toi
+        if (c != null) {
+            val td = theoDoi.getValue(c.id)
+            val buoc = when {
+                toiM <= 200 -> 2
+                toiM <= nguongXa && toiM > 250 -> 1
+                else -> 0
+            }
+            if (buoc > td.buocDaBao) {
+                td.buocDaBao = buoc
+                ra.add(0, SuKien.CameraPhiaTruoc(c, toiM.toInt(), buoc))
+            }
+        }
+
+        tinhHinh = TinhHinh(doan?.gioiHan, doan?.laUocTinh ?: false, c, c?.let { toiM.toInt() })
+        return ra
+    }
+
+    /** Đoạn đường gần nhất trong 25 m, cùng hướng với xe (đường một chiều phải đúng chiều). */
+    private fun timDoan(d: Diem): DoanDuong? {
+        var tot: DoanDuong? = null; var diemTot = Double.MAX_VALUE
+        val gioiHanM = 25.0 + (d.saiSoM - 10).coerceIn(0.0, 15.0)
+        for (doan in kho.doanGan(d.lat, d.lon)) {
+            for (i in 1 until doan.lat.size) {
+                val (m, h) = HinhHoc.toiDoan(d.lat, d.lon,
+                    doan.lat[i - 1] / 1e5, doan.lon[i - 1] / 1e5, doan.lat[i] / 1e5, doan.lon[i] / 1e5)
+                if (m > gioiHanM) continue
+                val lechXuoi = HinhHoc.lech(d.huong!!, h)
+                val lech = if (doan.motChieu) lechXuoi else minOf(lechXuoi, 180 - lechXuoi)
+                if (lech > 35) continue
+                // Điểm: càng gần càng tốt; lệch hướng và đường nhánh bị cộng thêm.
+                val diem = m + lech * 0.3 + (if (doan.laNhanh) 8 else 0) + (if (doan === doanHienTai) -5 else 0)
+                if (diem < diemTot) { diemTot = diem; tot = doan }
+            }
+        }
+        return tot
+    }
+}

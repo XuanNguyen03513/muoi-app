@@ -1,7 +1,14 @@
 package vn.muoi.troly
 
+import android.content.Context
 import android.location.Location
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import kotlinx.coroutines.flow.MutableStateFlow
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /** Trạng thái chung giữa màn hình và dịch vụ chuyến đi. Chỉ nằm trong bộ nhớ điện thoại. */
 object TrangThai {
@@ -9,4 +16,77 @@ object TrangThai {
     val dangChay = MutableStateFlow(false)
     /** Lý do dịch vụ phải dừng (nếu có), để màn hình báo cho chủ xe. */
     val loi = MutableStateFlow<String?>(null)
+    /** Lỗi giọng nói (ví dụ máy chưa có giọng tiếng Việt). */
+    val loiGiong = MutableStateFlow<String?>(null)
+    /** Giới hạn tốc độ và camera sắp tới, để vẽ lên màn hình. */
+    val tinhHinh = MutableStateFlow<TinhHinh?>(null)
+    /** Dòng mô tả dữ liệu đang dùng, ví dụ "299 camera · cập nhật 16/12 08:25". */
+    val moTaDuLieu = MutableStateFlow("Đang nạp dữ liệu…")
+    /** Danh sách camera để chấm lên bản đồ. */
+    val cameras = MutableStateFlow<List<Camera>>(emptyList())
+}
+
+/** Giữ một bản dữ liệu dùng chung cho cả màn hình và dịch vụ, nạp một lần. */
+object DuLieuChung {
+    @Volatile var kho: KhoDuLieu? = null; private set
+    private var dangNap = false
+    private const val LAN_KIEM_TRA = "lan_kiem_tra_du_lieu"
+
+    /** Nạp từ máy (nếu đã có), rồi nếu đã hơn 12 giờ chưa kiểm tra thì tải bản mới. Chạy ở luồng riêng. */
+    fun napNeuCan(ngu: Context, batBuocKiemTra: Boolean = false, xong: ((KhoDuLieu) -> Unit)? = null) {
+        val app = ngu.applicationContext
+        synchronized(this) {
+            if (dangNap) return
+            val k = kho
+            val lanTruoc = app.getSharedPreferences("cai_dat", 0).getLong(LAN_KIEM_TRA, 0)
+            val canTai = batBuocKiemTra || System.currentTimeMillis() - lanTruoc > 12 * 3600_000L
+            if (k != null && !canTai) { xong?.invoke(k); return }
+            dangNap = true
+        }
+        Thread {
+            val tai = TaiDuLieu(File(app.filesDir, "du_lieu"))
+            try {
+                var k = kho
+                if (k == null) { k = tai.docTatCa(); if (k.cameras.isNotEmpty() || k.doan.isNotEmpty()) datKho(k, null) }
+                val lanTruoc = app.getSharedPreferences("cai_dat", 0).getLong(LAN_KIEM_TRA, 0)
+                if (batBuocKiemTra || k.doan.isEmpty() || System.currentTimeMillis() - lanTruoc > 12 * 3600_000L) {
+                    TrangThai.moTaDuLieu.value = "Đang tải dữ liệu mới…"
+                    val kq = tai.capNhat(coWifi(app))
+                    if (kq.loi == null || kq.khuVuc.isNotEmpty()) {
+                        app.getSharedPreferences("cai_dat", 0).edit().putLong(LAN_KIEM_TRA, System.currentTimeMillis()).apply()
+                    }
+                    k = tai.docTatCa()
+                    datKho(k, kq)
+                }
+                xong?.invoke(k)
+            } catch (e: Throwable) {
+                TrangThai.moTaDuLieu.value = "Lỗi dữ liệu: ${e.javaClass.simpleName}"
+            } finally {
+                synchronized(this) { dangNap = false }
+            }
+        }.start()
+    }
+
+    private fun datKho(k: KhoDuLieu, kq: TaiDuLieu.KetQua?) {
+        kho = k
+        TrangThai.cameras.value = k.cameras
+        val luc = kq?.capNhatLuc?.let { chuoiNgay(it) }
+        TrangThai.moTaDuLieu.value = buildString {
+            append("${k.cameras.size} camera · ${k.doan.size / 1000} nghìn đoạn đường")
+            if (luc != null) append(" · cập nhật $luc")
+            if (kq?.loi != null) append(" · lỗi tải: ${kq.loi}")
+            if (k.doan.isEmpty()) append(" · CHƯA tải được giới hạn tốc độ")
+        }
+    }
+
+    private fun chuoiNgay(s: String) = try {
+        val d: Date = SimpleDateFormat("yyyy-MM-dd'T'HH:mmXXX", Locale.US).parse(s)!!
+        SimpleDateFormat("dd/MM HH:mm", Locale.US).format(d)
+    } catch (e: Exception) { s }
+
+    private fun coWifi(ngu: Context): Boolean {
+        val cm = ngu.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val kn = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        return kn.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+    }
 }

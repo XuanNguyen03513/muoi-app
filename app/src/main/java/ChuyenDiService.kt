@@ -24,8 +24,24 @@ class ChuyenDiService : Service(), LocationListener {
 
     private val gps by lazy { getSystemService(Context.LOCATION_SERVICE) as LocationManager }
     private var dangNghe = false
+    private var giong: Giong? = null
+    private val cauNoi = CauNoi()
+    @Volatile private var dongCo: DongCo? = null
+    private var daChao = false
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        val cd = getSharedPreferences("cai_dat", 0)
+        cauNoi.cheDo = try { CheDo.valueOf(cd.getString("che_do", CheDo.THUONG.name)!!) } catch (e: Exception) { CheDo.THUONG }
+        cauNoi.coKhach = cd.getBoolean("co_khach", false)
+        giong = Giong(this) { loi ->
+            TrangThai.loiGiong.value = loi
+            if (loi == null && !daChao) { daChao = true; giong?.noi(cauNoi.chao()) }
+        }
+        DuLieuChung.napNeuCan(this) { kho -> dongCo = DongCo(kho) }
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == DUNG) {
@@ -106,6 +122,25 @@ class ChuyenDiService : Service(), LocationListener {
         // Đang có GPS tốt (dưới 5 giây) thì bỏ qua vị trí kém chính xác từ mạng, tránh chấm xe nhảy lung tung.
         if (!laGps && lucCoGps != 0L && viTri.elapsedRealtimeNanos - lucCoGps < 5_000_000_000L) return
         TrangThai.viTri.value = viTri
+        canhBao(viTri)
+    }
+
+    /** Đưa vị trí vào bộ tính; điều gì cần nói thì đọc lên. */
+    private fun canhBao(l: Location) {
+        val dc = dongCo ?: return
+        val d = Diem(
+            lat = l.latitude, lon = l.longitude,
+            tocDoKmh = if (l.hasSpeed()) l.speed * 3.6 else null,
+            huong = if (l.hasBearing() && l.hasSpeed() && l.speed > 1.5f) l.bearing.toDouble() else null,
+            lucMs = l.elapsedRealtimeNanos / 1_000_000,
+            saiSoM = if (l.hasAccuracy()) l.accuracy.toDouble() else 50.0,
+        )
+        val suKien = try { dc.xuLy(d) } catch (e: Exception) { emptyList() }
+        TrangThai.tinhHinh.value = dc.tinhHinh
+        for (s in suKien) when (s) {
+            is SuKien.CameraPhiaTruoc -> giong?.noi(cauNoi.camera(s), gap = s.buoc == 2)
+            is SuKien.QuaTocDo -> giong?.noi(cauNoi.tocDo(s), gap = s.gap)
+        }
     }
 
     // Khi người dùng tắt/bật GPS giữa chuyến: không văng app (Android cũ đòi có các hàm này).
@@ -121,6 +156,13 @@ class ChuyenDiService : Service(), LocationListener {
         if (dangNghe) gps.removeUpdates(this)
         dangNghe = false
         TrangThai.dangChay.value = false
+        TrangThai.tinhHinh.value = null
+        // Chào tạm biệt rồi mới tắt giọng (đợi 3 giây cho nói xong).
+        val g = giong; giong = null
+        if (g != null) {
+            if (daChao) g.noi(cauNoi.ketThuc())
+            android.os.Handler(Looper.getMainLooper()).postDelayed({ g.tat() }, 3000)
+        }
         super.onDestroy()
     }
 

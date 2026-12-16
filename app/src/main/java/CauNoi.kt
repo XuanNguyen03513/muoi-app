@@ -1,0 +1,165 @@
+package vn.muoi.troly
+
+/** Ba chế độ của trợ lý (theo đặc tả). */
+enum class CheDo { HAI_HUOC, THUONG, NGHIEM_TUC }
+
+/**
+ * Câu nói của Muối. Muối là nữ, xưng "em".
+ * Gọi chủ xe "bố ku Hải" khi chào và đùa (đọc là "cu"), gọi "anh" khi cảnh báo gấp.
+ * Bật "có khách": không đùa, không gọi biệt danh.
+ * Mỗi tình huống có nhiều câu, chọn ngẫu nhiên và không lặp lại câu vừa nói.
+ */
+class CauNoi(private val ngauNhien: java.util.Random = java.util.Random()) {
+    var cheDo = CheDo.THUONG
+    var coKhach = false
+    private val vuaNoi = HashMap<String, Int>()
+
+    private val cheDoThat get() = if (coKhach && cheDo == CheDo.HAI_HUOC) CheDo.THUONG else cheDo
+    /** Viết "ku" nhưng máy đọc phải là "cu". */
+    private val biDanh get() = if (coKhach) "anh" else "bố cu Hải"
+
+    fun chao(): String = chon("chao", when (cheDoThat) {
+        CheDo.HAI_HUOC -> listOf(
+            "Muối lên xe rồi đây, $biDanh lái cẩn thận nhé!",
+            "Xin chào $biDanh! Hôm nay em canh camera, $biDanh lo vô lăng nha.",
+            "Thắt dây an toàn chưa $biDanh? Muối sẵn sàng rồi.",
+            "Em đây! Camera nào ló mặt là em báo liền.",
+            "Đi thôi $biDanh ơi, đường xa có Muối là mặn mà ngay.",
+            "Muối có mặt! Chúc $biDanh thượng lộ bình an.",
+            "Chào $biDanh, hôm nay mình đi chậm mà chắc nha.",
+            "Muối khởi động xong, mắt em mở to hết cỡ rồi.",
+        )
+        CheDo.THUONG -> listOf(
+            "Muối đã sẵn sàng. Chúc anh đi đường an toàn.",
+            "Bắt đầu chuyến đi. Em sẽ báo camera và tốc độ.",
+            "Em đã bật cảnh báo. Anh lái xe an toàn nhé.",
+            "Chuyến đi bắt đầu. Có camera em sẽ nhắc anh.",
+            "Muối đi cùng anh. Chúc anh thượng lộ bình an.",
+            "Đã bật theo dõi camera và tốc độ.",
+            "Xin chào. Em sẵn sàng cảnh báo rồi.",
+            "Sẵn sàng. Anh nhớ thắt dây an toàn.",
+        )
+        CheDo.NGHIEM_TUC -> listOf("Đã bật cảnh báo.", "Bắt đầu theo dõi.", "Sẵn sàng.", "Cảnh báo đã bật.")
+    })
+
+    fun ketThuc(): String = chon("ket_thuc", when (cheDoThat) {
+        CheDo.HAI_HUOC -> listOf(
+            "Tới nơi rồi, $biDanh vất vả rồi!", "Kết thúc chuyến đi. Muối nghỉ chút đây.",
+            "Hết chuyến rồi, $biDanh lái giỏi lắm!", "Xong chuyến. Hẹn $biDanh lần sau nha.",
+            "Muối tắt máy đây, $biDanh nghỉ ngơi nhé.", "Về đích an toàn, tuyệt vời $biDanh ơi!",
+            "Chuyến đi kết thúc, không vé phạt nào nhé!", "Muối xuống xe đây, tạm biệt $biDanh.",
+        )
+        CheDo.THUONG -> listOf("Đã kết thúc chuyến đi.", "Kết thúc chuyến đi. Hẹn gặp lại anh.",
+            "Chuyến đi đã xong.", "Em tắt cảnh báo nhé.", "Đã dừng theo dõi.", "Hết chuyến. Cảm ơn anh.",
+            "Kết thúc. Anh nghỉ ngơi nhé.", "Đã tắt Muối.")
+        CheDo.NGHIEM_TUC -> listOf("Đã kết thúc.", "Dừng cảnh báo.", "Kết thúc chuyến đi.", "Đã tắt.")
+    })
+
+    fun camera(s: SuKien.CameraPhiaTruoc): String {
+        val loai = tenLoai(s.camera.loai)
+        val chuaChac = if (s.camera.tinCay == "thap") ", chưa chắc chắn" else ""
+        val m = lamTronMet(s.khoangCachM)
+        return when (s.buoc) {
+            1 -> chon("cam1", when (cheDoThat) {
+                CheDo.HAI_HUOC -> listOf(
+                    "Phía trước $m mét có $loai$chuaChac. $biDanh để ý nhé.",
+                    "Ê $biDanh, $m mét nữa có $loai$chuaChac đó.",
+                    "Còn $m mét là tới $loai$chuaChac. Đi đẹp nha.",
+                    "$loai ở trước $m mét$chuaChac. Cười lên cho đẹp ảnh nào.",
+                    "Báo $biDanh: $m mét nữa có $loai$chuaChac.",
+                    "Muối thấy $loai cách $m mét$chuaChac rồi đó.",
+                    "Chú ý nhé, $loai phía trước $m mét$chuaChac.",
+                    "Sắp tới $loai$chuaChac, còn khoảng $m mét.",
+                )
+                CheDo.THUONG -> listOf(
+                    "Phía trước $m mét có $loai$chuaChac.",
+                    "Còn $m mét tới $loai$chuaChac.",
+                    "Chú ý, $loai cách $m mét$chuaChac.",
+                    "$loai phía trước, khoảng $m mét$chuaChac.",
+                    "Sắp có $loai$chuaChac, còn $m mét.",
+                    "Anh chú ý, $m mét nữa có $loai$chuaChac.",
+                    "Có $loai ở phía trước $m mét$chuaChac.",
+                    "Lưu ý $loai, cách $m mét$chuaChac.",
+                )
+                CheDo.NGHIEM_TUC -> listOf("$loai, $m mét$chuaChac.", "Phía trước $m mét, $loai$chuaChac.",
+                    "Chú ý $loai, $m mét$chuaChac.", "$m mét, $loai$chuaChac.")
+            })
+            2 -> {
+                // Cảnh báo gần là cảnh báo gấp: gọi "anh", câu ngắn.
+                val vietTat = when (s.camera.loai) {
+                    "den_do" -> "Đèn đỏ có camera, anh dừng đúng vạch."
+                    "toc_do" -> "Camera tốc độ, anh giữ tốc độ."
+                    "di_dong" -> "Điểm bắn tốc độ, anh giảm tốc."
+                    else -> "Camera phạt nguội, anh đi đúng làn."
+                }
+                chon("cam2", when (cheDoThat) {
+                    CheDo.NGHIEM_TUC -> listOf("$m mét. $vietTat", "Sắp tới. $vietTat")
+                    else -> listOf("Còn $m mét. $vietTat", "Gần tới rồi anh. $vietTat",
+                        "Anh chú ý, $m mét. $vietTat", "Sắp qua camera. $vietTat")
+                }) + (if (chuaChac.isNotEmpty()) " Điểm này chưa chắc chắn." else "")
+            }
+            else -> chon("cam3", when (cheDoThat) {
+                CheDo.HAI_HUOC -> listOf(
+                    "Qua rồi! Ngon lành $biDanh ơi.", "Đã qua camera, thở phào nhé.",
+                    "Xong một em camera. Tiếp tục thôi!", "Qua êm ru, $biDanh đỉnh thật.",
+                    "Camera ở sau lưng rồi. Không lo nữa.", "Đã qua. Muối chấm $biDanh mười điểm.",
+                    "Vượt ải thành công!", "Qua rồi nhé, nhưng vẫn đi cẩn thận nha.",
+                )
+                CheDo.THUONG -> listOf("Đã qua camera.", "Đã qua.", "Qua camera rồi anh.",
+                    "Camera đã ở phía sau.", "Đã đi qua điểm camera.", "Xong, đã qua camera.",
+                    "Anh đã qua camera.", "Đã qua điểm giám sát.")
+                CheDo.NGHIEM_TUC -> listOf("Đã qua.", "Đã qua camera.", "Qua điểm camera.", "Hết vùng camera.")
+            })
+        }
+    }
+
+    fun tocDo(s: SuKien.QuaTocDo): String {
+        val uoc = if (s.laUocTinh) ", theo luật chung" else ""
+        if (s.gap) return chon("toc_gap", listOf(
+            "Anh ơi chậm lại! Giới hạn ${s.gioiHan}$uoc.",
+            "Quá nhanh anh ơi! Đường này ${s.gioiHan}$uoc.",
+            "Giảm tốc ngay anh! Giới hạn ${s.gioiHan} cây số giờ$uoc.",
+            "Anh đang chạy ${s.tocDo}, giới hạn chỉ ${s.gioiHan}$uoc.",
+        ))
+        return chon("toc", when (cheDoThat) {
+            CheDo.HAI_HUOC -> listOf(
+                "$biDanh ơi, hơi nhanh rồi. Giới hạn ${s.gioiHan}$uoc.",
+                "Chân phải nhẹ thôi $biDanh, đường này ${s.gioiHan}$uoc.",
+                "Chạy ${s.tocDo} rồi đó, giới hạn ${s.gioiHan}$uoc nha.",
+                "Từ từ thôi $biDanh, vé phạt đắt lắm. Giới hạn ${s.gioiHan}$uoc.",
+                "Muối hơi run rồi, giới hạn ${s.gioiHan}$uoc thôi.",
+                "Giảm chút xíu nha, đường này ${s.gioiHan}$uoc.",
+                "Nhanh quá rồi, giới hạn ${s.gioiHan}$uoc đó $biDanh.",
+                "Đi chậm lại tí, ${s.gioiHan} cây số giờ$uoc thôi.",
+            )
+            CheDo.THUONG -> listOf(
+                "Anh đang quá tốc độ. Giới hạn ${s.gioiHan}$uoc.",
+                "Giới hạn ${s.gioiHan}$uoc, anh giảm tốc nhé.",
+                "Vượt tốc độ. Đường này ${s.gioiHan}$uoc.",
+                "Anh chạy ${s.tocDo}, giới hạn ${s.gioiHan}$uoc.",
+                "Chú ý tốc độ, giới hạn ${s.gioiHan}$uoc.",
+                "Quá tốc độ cho phép, ${s.gioiHan}$uoc.",
+                "Anh giảm tốc, giới hạn ${s.gioiHan} cây số giờ$uoc.",
+                "Tốc độ vượt mức ${s.gioiHan}$uoc.",
+            )
+            CheDo.NGHIEM_TUC -> listOf("Quá tốc độ. Giới hạn ${s.gioiHan}$uoc.", "Giới hạn ${s.gioiHan}$uoc.",
+                "Giảm tốc. ${s.gioiHan}$uoc.", "Vượt ${s.gioiHan}$uoc.")
+        })
+    }
+
+    private fun tenLoai(loai: String) = when (loai) {
+        "den_do" -> "camera đèn đỏ"
+        "toc_do" -> "camera tốc độ"
+        "di_dong" -> "điểm bắn tốc độ"
+        else -> "camera phạt nguội"
+    }
+
+    private fun lamTronMet(m: Int) = if (m >= 100) (m + 25) / 50 * 50 else (m + 5) / 10 * 10
+
+    private fun chon(nhom: String, cau: List<String>): String {
+        var i = ngauNhien.nextInt(cau.size)
+        if (cau.size > 1 && i == vuaNoi[nhom]) i = (i + 1) % cau.size
+        vuaNoi[nhom] = i
+        return cau[i]
+    }
+}
