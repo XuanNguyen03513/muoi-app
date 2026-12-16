@@ -10,6 +10,11 @@ on:
 permissions:
   contents: write
 
+# Nhiều lần tải mã liên tiếp: chỉ dựng bản mới nhất, bỏ các lần cũ đang dở.
+concurrency:
+  group: dung-apk
+  cancel-in-progress: true
+
 jobs:
   dung:
     runs-on: ubuntu-latest
@@ -51,7 +56,7 @@ jobs:
           tag_name: moi-nhat
           name: "Muối bản ${{ github.run_number }}"
           body: |
-            Bản dựng số ${{ github.run_number }} lúc ${{ github.event.head_commit.timestamp }}.
+            Bản dựng số ${{ github.run_number }} (mã ${{ github.sha }}).
             Cài: mở link này trên điện thoại rồi bấm cài đặt.
             https://github.com/XuanNguyen03513/muoi-app/releases/download/moi-nhat/Muoi.apk
           files: Muoi.apk
