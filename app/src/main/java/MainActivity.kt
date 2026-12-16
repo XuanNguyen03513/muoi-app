@@ -1,13 +1,17 @@
 package vn.muoi.troly
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationListener
 import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.WindowManager
@@ -18,30 +22,41 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,15 +64,22 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import org.maplibre.android.MapLibre
+import java.util.Locale
 import kotlin.math.roundToInt
 
 /** Chữ trên màn hình khởi động. Đổi khi chủ dự án cho biết tên cần ghi. */
@@ -69,6 +91,10 @@ const val GPS_CU_GIAY = 5
 private val XanhDam = Color(0xFF0E1A2B)
 private val Vang = Color(0xFFF2B33D)
 private val Do = Color(0xFFB3261E)
+private val XamNhat = Color(0xFFB0BEC5)
+
+private const val LOI_QUYEN = "Muối cần quyền Vị trí CHÍNH XÁC để cảnh báo camera. " +
+    "Anh bấm nút dưới, vào Quyền → Vị trí → chọn \"Chỉ cho phép khi dùng ứng dụng\" và bật \"Dùng vị trí chính xác\"."
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -104,7 +130,8 @@ fun ManHinhChao() {
 }
 
 private fun coQuyenViTri(ngu: Context) =
-    ContextCompat.checkSelfPermission(ngu, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    ContextCompat.checkSelfPermission(ngu, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+        ContextCompat.checkSelfPermission(ngu, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
 private fun gpsDangBat(ngu: Context) =
     (ngu.getSystemService(Context.LOCATION_SERVICE) as LocationManager)
@@ -112,6 +139,44 @@ private fun gpsDangBat(ngu: Context) =
 
 private fun batDauChuyenDi(ngu: Context) =
     ContextCompat.startForegroundService(ngu, Intent(ngu, ChuyenDiService::class.java))
+
+private fun quyenCanXin(): Array<String> {
+    val q = mutableListOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+    if (Build.VERSION.SDK_INT >= 33) q += Manifest.permission.POST_NOTIFICATIONS
+    return q.toTypedArray()
+}
+
+/**
+ * Khi chưa bắt đầu chuyến đi, màn hình tự lấy vị trí (Wi-Fi/mạng trước, GPS sau)
+ * để chấm xe lên bản đồ và lập tuyến được ngay, không phải chờ vệ tinh.
+ */
+@SuppressLint("MissingPermission")
+@Composable
+private fun NgheViTriKhiChuaDi(bat: Boolean) {
+    val ngu = LocalContext.current
+    DisposableEffect(bat) {
+        val lm = ngu.getSystemService(Context.LOCATION_SERVICE) as LocationManager
+        var lucCoGps = 0L
+        val nghe = object : LocationListener {
+            override fun onLocationChanged(l: Location) {
+                val laGps = l.provider == LocationManager.GPS_PROVIDER
+                if (laGps) lucCoGps = l.elapsedRealtimeNanos
+                if (!laGps && lucCoGps != 0L && l.elapsedRealtimeNanos - lucCoGps < 5_000_000_000L) return
+                TrangThai.viTri.value = l
+                LoTrinh.khiCoViTri(l)
+            }
+            override fun onProviderDisabled(provider: String) {}
+            override fun onProviderEnabled(provider: String) {}
+        }
+        if (bat) try {
+            val nguon = ChuyenDiService.NGUON.filter { lm.allProviders.contains(it) }
+            val cu = nguon.mapNotNull { lm.getLastKnownLocation(it) }.maxByOrNull { it.time }
+            if (cu != null && TrangThai.viTri.value == null) TrangThai.viTri.value = cu
+            for (n in nguon) lm.requestLocationUpdates(n, 2000L, 0f, nghe, Looper.getMainLooper())
+        } catch (e: Exception) { }
+        onDispose { try { lm.removeUpdates(nghe) } catch (e: Exception) { } }
+    }
+}
 
 @Composable
 fun ManHinhChinh() {
@@ -123,9 +188,18 @@ fun ManHinhChinh() {
     val tinhHinh by TrangThai.tinhHinh.collectAsState()
     val moTaDuLieu by TrangThai.moTaDuLieu.collectAsState()
     val cameras by TrangThai.cameras.collectAsState()
+    val diemDen by TrangThai.diemDen.collectAsState()
+    val cacTuyen by TrangThai.cacTuyen.collectAsState()
+    val tuyenChon by TrangThai.tuyenChon.collectAsState()
+    val dangTinhTuyen by TrangThai.dangTinhTuyen.collectAsState()
+    val loiTuyen by TrangThai.loiTuyen.collectAsState()
     LaunchedEffect(Unit) { DuLieuChung.napNeuCan(ngu) }
     var canhBao by remember { mutableStateOf<String?>(null) }
     var canMoCaiDatApp by remember { mutableStateOf(false) }
+    var coQuyen by remember { mutableStateOf(coQuyenViTri(ngu)) }
+    /** Sau khi được cấp quyền thì mở luôn Google Maps (khi anh bấm "Đi – dẫn đường bằng Google Maps"). */
+    var moMapsSau by remember { mutableStateOf(false) }
+    var choBatDau by remember { mutableStateOf(false) }
 
     // Đồng hồ mỗi giây: để biết GPS có bị mất không và GPS của máy có đang bật không.
     var bayGio by remember { mutableLongStateOf(SystemClock.elapsedRealtimeNanos()) }
@@ -138,136 +212,362 @@ fun ManHinhChinh() {
         }
     }
 
+    fun moMaps() {
+        val d = TrangThai.diemDen.value ?: return
+        if (!LoTrinh.moGoogleMaps(ngu, d)) canhBao = "Không mở được Google Maps trên máy này."
+    }
+
+    // Xin quyền ngay khi mở app, để biết vị trí và lập tuyến được luôn.
     val xinQuyen = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
-    ) { ketQua ->
-        if (ketQua[Manifest.permission.ACCESS_FINE_LOCATION] == true || coQuyenViTri(ngu)) {
-            canhBao = null
-            canMoCaiDatApp = false
+    ) { _ ->
+        coQuyen = coQuyenViTri(ngu)
+        canhBao = if (coQuyen) null else LOI_QUYEN
+        canMoCaiDatApp = !coQuyen
+    }
+    // Xin quyền khi bấm Đi / Bắt đầu, được cấp thì đi luôn.
+    val xinQuyenRoiDi = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { _ ->
+        coQuyen = coQuyenViTri(ngu)
+        if (coQuyen) {
+            canhBao = null; canMoCaiDatApp = false
             batDauChuyenDi(ngu)
+            if (moMapsSau) moMaps()
         } else {
-            canhBao = "Muối cần quyền Vị trí CHÍNH XÁC để cảnh báo camera. " +
-                "Anh bấm nút dưới, vào Quyền → Vị trí → chọn \"Chỉ cho phép khi dùng ứng dụng\" và bật \"Dùng vị trí chính xác\"."
-            canMoCaiDatApp = true
+            canhBao = LOI_QUYEN; canMoCaiDatApp = true
+        }
+        moMapsSau = false
+        choBatDau = false
+    }
+    LaunchedEffect(Unit) { if (!coQuyenViTri(ngu)) xinQuyen.launch(quyenCanXin()) }
+
+    /** Bắt đầu chuyến đi (dịch vụ chạy nền), xin quyền nếu còn thiếu. */
+    fun batDau(voiMaps: Boolean) {
+        val thieuThongBao = Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(ngu, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        if (coQuyenViTri(ngu) && !thieuThongBao) {
+            if (!TrangThai.dangChay.value) batDauChuyenDi(ngu)
+            if (voiMaps) moMaps()
+        } else if (!choBatDau) {
+            choBatDau = true
+            moMapsSau = voiMaps
+            xinQuyenRoiDi.launch(quyenCanXin())
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
-        BanDo(viTri, cameras, Modifier.fillMaxSize())
+    NgheViTriKhiChuaDi(bat = coQuyen && !dangChay)
 
-        // Thông báo lỗi ở trên cùng.
-        val loi = when {
-            !gpsBat -> "GPS (Vị trí) của điện thoại đang TẮT. Anh bấm để bật."
-            canhBao != null -> canhBao
-            loiDichVu != null -> loiDichVu
-            loiGiong != null -> loiGiong
-            else -> null
-        }
-        if (loi != null) {
-            Column(
-                Modifier.align(Alignment.TopCenter).fillMaxWidth()
-                    .background(Do).statusBarsPadding().padding(12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(loi, color = Color.White, fontSize = 17.sp, textAlign = TextAlign.Center)
-                if (!gpsBat) {
-                    TextButton(onClick = { ngu.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }) {
-                        Text("Mở cài đặt Vị trí", color = Vang, fontSize = 17.sp)
+    Box(Modifier.fillMaxSize()) {
+        BanDo(
+            viTri, cameras, Modifier.fillMaxSize(),
+            cacTuyen = cacTuyen, tuyenChon = tuyenChon, diemDen = diemDen,
+            theoXe = dangChay || diemDen == null,
+            khiNhanGiu = { la, lo ->
+                if (!TrangThai.dangChay.value) LoTrinh.chonDiemDen(
+                    DiaDiem("Điểm chọn trên bản đồ", String.format(Locale.US, "%.5f, %.5f", la, lo), la, lo)
+                )
+            },
+        )
+
+        // Phía trên: thông báo lỗi (nếu có) và ô tìm điểm đến.
+        Column(Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
+            val loi = when {
+                !gpsBat -> "GPS (Vị trí) của điện thoại đang TẮT. Anh bấm để bật."
+                canhBao != null -> canhBao
+                loiDichVu != null -> loiDichVu
+                loiGiong != null -> loiGiong
+                else -> null
+            }
+            if (loi != null) {
+                Column(
+                    Modifier.fillMaxWidth().background(Do).statusBarsPadding().padding(12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(loi, color = Color.White, fontSize = 17.sp, textAlign = TextAlign.Center)
+                    if (!gpsBat) {
+                        TextButton(onClick = { ngu.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }) {
+                            Text("Mở cài đặt Vị trí", color = Vang, fontSize = 17.sp)
+                        }
+                    } else if (loiGiong != null && canhBao == null && loiDichVu == null) {
+                        TextButton(onClick = {
+                            try { ngu.startActivity(Intent("com.android.settings.TTS_SETTINGS")) }
+                            catch (e: Exception) { ngu.startActivity(Intent(Settings.ACTION_SETTINGS)) }
+                        }) { Text("Mở cài đặt giọng đọc", color = Vang, fontSize = 17.sp) }
+                    } else if (canMoCaiDatApp) {
+                        TextButton(onClick = {
+                            ngu.startActivity(
+                                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + ngu.packageName))
+                            )
+                        }) { Text("Mở cài đặt quyền của Muối", color = Vang, fontSize = 17.sp) }
                     }
-                } else if (loiGiong != null && canhBao == null && loiDichVu == null) {
-                    TextButton(onClick = {
-                        try { ngu.startActivity(Intent("com.android.settings.TTS_SETTINGS")) }
-                        catch (e: Exception) { ngu.startActivity(Intent(Settings.ACTION_SETTINGS)) }
-                    }) { Text("Mở cài đặt giọng đọc", color = Vang, fontSize = 17.sp) }
-                } else if (canMoCaiDatApp) {
-                    TextButton(onClick = {
-                        ngu.startActivity(
-                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + ngu.packageName))
-                        )
-                    }) { Text("Mở cài đặt quyền của Muối", color = Vang, fontSize = 17.sp) }
                 }
+            }
+            if (!dangChay) {
+                O_TimDiemDen(if (loi == null) Modifier.statusBarsPadding() else Modifier)
             }
         }
 
+        // Phía dưới: bảng lập lộ trình (khi chưa đi) hoặc bảng tốc độ (khi đang đi).
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                .background(XanhDam.copy(alpha = 0.92f))
+                .background(XanhDam.copy(alpha = 0.94f))
                 .navigationBarsPadding()
                 .padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            val tuoiGiay = viTri?.let { (bayGio - it.elapsedRealtimeNanos) / 1_000_000_000L }
-            val gpsMoi = tuoiGiay != null && tuoiGiay <= GPS_CU_GIAY
-            val tocDo = viTri?.takeIf { gpsMoi && it.hasSpeed() }?.let { (it.speed * 3.6f).roundToInt() }
-            val th = tinhHinh
-            val cam = th?.cameraToi
-            val camM = th?.khoangCachCameraM
-            if (dangChay && cam != null && camM != null) {
-                Text(
-                    tenCamera(cam.loai) + " · " + camM + " m" + (if (cam.tinCay == "thap") " (chưa chắc)" else ""),
-                    color = Vang, fontSize = 22.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+            val den = diemDen
+            if (!dangChay && den != null) {
+                BangLoTrinh(den, cacTuyen, tuyenChon, dangTinhTuyen, loiTuyen,
+                    diMaps = { batDau(voiMaps = true) },
+                    diMuoi = { batDau(voiMaps = false) },
                 )
-                if (cam.moTa.isNotEmpty()) Text(cam.moTa, color = Color.White, fontSize = 15.sp, textAlign = TextAlign.Center)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                val gioiHan = th?.gioiHan
-                if (dangChay && gioiHan != null) {
-                    BienToc(gioiHan, th?.laUocTinh == true)
-                    Spacer(Modifier.width(16.dp))
-                }
-            Text(
-                when {
-                    !dangChay -> "Chưa bắt đầu"
-                    tocDo != null -> "$tocDo km/h"
-                    gpsMoi -> "Đang bắt vệ tinh…"
-                    viTri != null && !gpsMoi && tuoiGiay != null && tuoiGiay < 600 -> "Mất tín hiệu GPS"
-                    else -> "Đang tìm GPS…"
-                },
-                color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.Bold,
-            )
-            }
-            if (dangChay && gpsMoi) {
-                val saiSo = viTri?.takeIf { it.hasAccuracy() }?.accuracy?.roundToInt()
-                val tuVeTinh = viTri?.provider == LocationManager.GPS_PROVIDER || viTri?.hasSpeed() == true
-                if (saiSo != null) Text(
-                    if (tuVeTinh) "GPS chính xác khoảng ±$saiSo m" else "Vị trí tạm theo Wi-Fi/mạng, sai số ±$saiSo m",
-                    color = Color(0xFFB0BEC5), fontSize = 14.sp,
-                )
-            }
-            Button(
-                onClick = {
-                    if (dangChay) {
-                        ngu.stopService(Intent(ngu, ChuyenDiService::class.java))
-                    } else if (coQuyenViTri(ngu)) {
-                        // Đã có quyền: vẫn xin quyền thông báo nếu chưa có, rồi bắt đầu.
-                        if (Build.VERSION.SDK_INT >= 33 &&
-                            ContextCompat.checkSelfPermission(ngu, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                        ) {
-                            xinQuyen.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
-                        } else {
-                            batDauChuyenDi(ngu)
-                        }
-                    } else {
-                        val quyen = mutableListOf(
-                            Manifest.permission.ACCESS_FINE_LOCATION,
-                            Manifest.permission.ACCESS_COARSE_LOCATION,
-                        )
-                        if (Build.VERSION.SDK_INT >= 33) quyen += Manifest.permission.POST_NOTIFICATIONS
-                        xinQuyen.launch(quyen.toTypedArray())
-                    }
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = if (dangChay) Do else Vang),
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth().padding(top = 12.dp).height(72.dp),
-            ) {
-                Text(
-                    if (dangChay) "Kết thúc chuyến đi" else "Bắt đầu chuyến đi",
-                    fontSize = 24.sp, color = if (dangChay) Color.White else XanhDam,
+            } else {
+                BangChuyenDi(
+                    dangChay, viTri, bayGio, tinhHinh, den, cacTuyen.getOrNull(tuyenChon),
+                    batDau = { batDau(voiMaps = false) },
+                    moMaps = { moMaps() },
                 )
             }
             Text(moTaDuLieu, color = Color(0xFF90A4AE), fontSize = 12.sp, textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = 6.dp))
         }
+    }
+}
+
+/** Ô "Đi đến đâu?": gõ tên, chọn từ danh sách gợi ý; ô trống thì hiện các điểm đến gần đây. */
+@Composable
+private fun O_TimDiemDen(modifier: Modifier) {
+    val ngu = LocalContext.current
+    val tieuDiem = LocalFocusManager.current
+    var chu by rememberSaveable { mutableStateOf("") }
+    var moDanhSach by remember { mutableStateOf(false) }
+    var ketQua by remember { mutableStateOf<List<DiaDiem>>(emptyList()) }
+    var dangTim by remember { mutableStateOf(false) }
+    var loiTim by remember { mutableStateOf<String?>(null) }
+    var lanTim by remember { mutableIntStateOf(0) }
+
+    // Gõ xong 0,7 giây mới tìm, để không gửi quá nhiều yêu cầu lên máy chủ miễn phí.
+    LaunchedEffect(chu, lanTim) {
+        if (!moDanhSach || chu.trim().length < 3) { ketQua = emptyList(); loiTim = null; return@LaunchedEffect }
+        delay(700)
+        dangTim = true
+        val vt = TrangThai.viTri.value
+        try {
+            ketQua = withContext(Dispatchers.IO) { TimDuong.timDiaDiem(chu, vt?.latitude, vt?.longitude) }
+            loiTim = if (ketQua.isEmpty()) "Không thấy địa điểm nào. Anh thử gõ khác, ví dụ thêm tên quận." else null
+        } catch (e: Exception) {
+            ketQua = emptyList()
+            loiTim = "Chưa tìm được (cần có mạng)."
+        } finally {
+            dangTim = false
+        }
+    }
+
+    fun chon(d: DiaDiem) {
+        chu = d.ten
+        moDanhSach = false
+        ketQua = emptyList()
+        tieuDiem.clearFocus()
+        LoTrinh.luuGanDay(ngu, d)
+        LoTrinh.chonDiemDen(d)
+    }
+
+    Column(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+        TextField(
+            value = chu,
+            onValueChange = { chu = it; moDanhSach = true },
+            placeholder = { Text("Đi đến đâu?", fontSize = 18.sp) },
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 18.sp),
+            trailingIcon = {
+                if (chu.isNotEmpty()) TextButton(onClick = {
+                    chu = ""; ketQua = emptyList(); loiTim = null
+                    LoTrinh.huy()
+                }) { Text("✕", fontSize = 20.sp, color = Color.DarkGray) }
+            },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { moDanhSach = true; lanTim++ }),
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = Color.White, unfocusedContainerColor = Color.White,
+                focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+            ),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth().onFocusChanged { moDanhSach = it.isFocused },
+        )
+        val ganDay = remember(moDanhSach, chu) { if (moDanhSach && chu.isEmpty()) LoTrinh.ganDay(ngu) else emptyList() }
+        val hien = if (ketQua.isNotEmpty()) ketQua else ganDay
+        if (moDanhSach && (hien.isNotEmpty() || dangTim || loiTim != null)) {
+            Column(
+                Modifier.padding(top = 4.dp).fillMaxWidth()
+                    .background(Color.White, RoundedCornerShape(14.dp))
+                    .heightIn(max = 330.dp).verticalScroll(rememberScrollState())
+            ) {
+                if (ketQua.isEmpty() && ganDay.isNotEmpty()) {
+                    Text("Gần đây", color = Color.Gray, fontSize = 13.sp, modifier = Modifier.padding(start = 14.dp, top = 8.dp))
+                }
+                if (dangTim) Text("Đang tìm…", color = Color.Gray, fontSize = 15.sp, modifier = Modifier.padding(14.dp))
+                val lt = loiTim
+                if (lt != null && !dangTim) Text(lt, color = Do, fontSize = 15.sp, modifier = Modifier.padding(14.dp))
+                for (d in hien) {
+                    Column(Modifier.fillMaxWidth().clickable { chon(d) }.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                        Text(d.ten, color = Color.Black, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (d.diaChi.isNotEmpty()) Text(d.diaChi, color = Color.DarkGray, fontSize = 14.sp,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Bảng lập lộ trình: các tuyến để chọn, camera trên tuyến, nút Đi. */
+@Composable
+private fun BangLoTrinh(
+    den: DiaDiem,
+    cacTuyen: List<Tuyen>,
+    tuyenChon: Int,
+    dangTinh: Boolean,
+    loi: String?,
+    diMaps: () -> Unit,
+    diMuoi: () -> Unit,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Đến: " + den.ten, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        TextButton(onClick = { LoTrinh.huy() }) { Text("Hủy", color = XamNhat, fontSize = 16.sp) }
+    }
+    if (dangTinh) Text("Đang tính đường…", color = Vang, fontSize = 16.sp, modifier = Modifier.padding(top = 6.dp))
+    if (loi != null && !dangTinh) {
+        Text(loi, color = Vang, fontSize = 15.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
+        if (cacTuyen.isEmpty() && TrangThai.viTri.value != null) {
+            TextButton(onClick = { LoTrinh.tinhLai() }) { Text("Thử lại", color = Vang, fontSize = 17.sp) }
+        }
+    }
+    if (cacTuyen.isNotEmpty()) {
+        Column(Modifier.fillMaxWidth().heightIn(max = 250.dp).verticalScroll(rememberScrollState()).padding(top = 6.dp)) {
+            cacTuyen.forEachIndexed { i, t ->
+                val chon = i == tuyenChon
+                Column(
+                    Modifier.fillMaxWidth().padding(vertical = 3.dp)
+                        .background(if (chon) Color(0xFF1565C0) else Color(0xFF22324A), RoundedCornerShape(12.dp))
+                        .clickable { TrangThai.tuyenChon.value = i }
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        "Tuyến ${i + 1} · ${chuKm(t.quangDuongM)} · ${chuPhut(t.thoiGianS)} · " +
+                            if (t.cameras.isEmpty()) "không có camera" else "${t.cameras.size} camera",
+                        color = Color.White, fontSize = 17.sp, fontWeight = if (chon) FontWeight.Bold else FontWeight.Normal,
+                    )
+                    if (t.qua.isNotEmpty()) Text("qua " + t.qua, color = XamNhat, fontSize = 13.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (chon) for (c in t.cameras.take(4)) Text(
+                        "• km ${chuKmNgan(c.cachDauM)}: " + tenCamera(c.camera.loai) +
+                            (if (c.camera.moTa.isNotEmpty()) " – " + c.camera.moTa else "") +
+                            (if (c.camera.tinCay == "thap") " (chưa chắc)" else ""),
+                        color = Vang, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    if (chon && t.cameras.size > 4) Text("… và ${t.cameras.size - 4} camera nữa", color = Vang, fontSize = 14.sp)
+                }
+            }
+        }
+        Text("Thời gian tính khi đường thông thoáng, chưa tính tắc đường.", color = Color(0xFF90A4AE), fontSize = 12.sp)
+        Button(
+            onClick = diMaps,
+            colors = ButtonDefaults.buttonColors(containerColor = Vang),
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(60.dp),
+        ) { Text("Đi – dẫn đường bằng Google Maps", fontSize = 19.sp, color = XanhDam) }
+        OutlinedButton(
+            onClick = diMuoi,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp).height(52.dp),
+        ) { Text("Đi theo tuyến này cùng Muối", fontSize = 17.sp, color = Color.White) }
+    }
+}
+
+/** Bảng khi đang đi (hoặc chưa có điểm đến): camera sắp tới, biển tốc độ, tốc độ xe, nút bắt đầu/kết thúc. */
+@Composable
+private fun BangChuyenDi(
+    dangChay: Boolean,
+    viTri: Location?,
+    bayGio: Long,
+    tinhHinh: TinhHinh?,
+    den: DiaDiem?,
+    tuyen: Tuyen?,
+    batDau: () -> Unit,
+    moMaps: () -> Unit,
+) {
+    val ngu = LocalContext.current
+    val tuoiGiay = viTri?.let { (bayGio - it.elapsedRealtimeNanos) / 1_000_000_000L }
+    val gpsMoi = tuoiGiay != null && tuoiGiay <= GPS_CU_GIAY
+    val tocDo = viTri?.takeIf { gpsMoi && it.hasSpeed() }?.let { (it.speed * 3.6f).roundToInt() }
+    val th = tinhHinh
+    val cam = th?.cameraToi
+    val camM = th?.khoangCachCameraM
+    if (dangChay && den != null) {
+        val l = viTri
+        val conLai = if (tuyen != null && l != null) {
+            val daDi = TimDuong.viTriTrenTuyen(tuyen, l.latitude, l.longitude).second
+            val soCam = tuyen.cameras.count { it.cachDauM > daDi + 20 }
+            "còn ${chuKm(maxOf(0.0, TimDuong.chieuDai(tuyen) - daDi))} · $soCam camera phía trước trên tuyến"
+        } else null
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Đến: " + den.ten, color = Color.White, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (conLai != null) Text(conLai, color = XamNhat, fontSize = 14.sp)
+            }
+            TextButton(onClick = moMaps) { Text("Google Maps", color = Vang, fontSize = 15.sp) }
+        }
+    }
+    if (dangChay && cam != null && camM != null) {
+        Text(
+            tenCamera(cam.loai) + " · " + camM + " m" + (if (cam.tinCay == "thap") " (chưa chắc)" else ""),
+            color = Vang, fontSize = 22.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+        )
+        if (cam.moTa.isNotEmpty()) Text(cam.moTa, color = Color.White, fontSize = 15.sp, textAlign = TextAlign.Center)
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        val gioiHan = th?.gioiHan
+        if (dangChay && gioiHan != null) {
+            BienToc(gioiHan, th?.laUocTinh == true)
+            Spacer(Modifier.width(16.dp))
+        }
+        Text(
+            when {
+                !dangChay -> "Chưa bắt đầu"
+                tocDo != null -> "$tocDo km/h"
+                gpsMoi -> "Đang bắt vệ tinh…"
+                viTri != null && !gpsMoi && tuoiGiay != null && tuoiGiay < 600 -> "Mất tín hiệu GPS"
+                else -> "Đang tìm GPS…"
+            },
+            color = Color.White, fontSize = if (dangChay) 36.sp else 28.sp, fontWeight = FontWeight.Bold,
+        )
+    }
+    if (gpsMoi) {
+        val saiSo = viTri?.takeIf { it.hasAccuracy() }?.accuracy?.roundToInt()
+        val tuVeTinh = viTri?.provider == LocationManager.GPS_PROVIDER || viTri?.hasSpeed() == true
+        if (saiSo != null) Text(
+            if (tuVeTinh) "GPS chính xác khoảng ±$saiSo m" else "Vị trí tạm theo Wi-Fi/mạng, sai số ±$saiSo m",
+            color = XamNhat, fontSize = 14.sp,
+        )
+    }
+    if (!dangChay) Text("Gõ điểm đến ở ô trên cùng, hoặc nhấn giữ một chỗ trên bản đồ.",
+        color = XamNhat, fontSize = 14.sp, textAlign = TextAlign.Center)
+    Button(
+        onClick = {
+            if (dangChay) ngu.stopService(Intent(ngu, ChuyenDiService::class.java)) else batDau()
+        },
+        colors = ButtonDefaults.buttonColors(containerColor = if (dangChay) Do else Vang),
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 12.dp).height(68.dp),
+    ) {
+        Text(
+            if (dangChay) "Kết thúc chuyến đi" else "Bắt đầu chuyến đi (không cần điểm đến)",
+            fontSize = if (dangChay) 24.sp else 18.sp, color = if (dangChay) Color.White else XanhDam,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 

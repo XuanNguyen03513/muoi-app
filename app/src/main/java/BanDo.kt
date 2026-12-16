@@ -7,6 +7,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -31,13 +32,33 @@ import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.Point
 import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.PropertyFactory.circleOpacity
+import org.maplibre.android.geometry.LatLngBounds
+import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyFactory.lineCap
+import org.maplibre.android.style.layers.PropertyFactory.lineColor
+import org.maplibre.android.style.layers.PropertyFactory.lineJoin
+import org.maplibre.android.style.layers.PropertyFactory.lineWidth
+import org.maplibre.geojson.LineString
 
 /** Nền bản đồ OpenFreeMap: dữ liệu OpenStreetMap, miễn phí, không cần khóa. */
 const val NEN_BAN_DO = "https://tiles.openfreemap.org/styles/liberty"
 
 @Composable
-fun BanDo(viTri: Location?, cameras: List<Camera>, modifier: Modifier = Modifier) {
+fun BanDo(
+    viTri: Location?,
+    cameras: List<Camera>,
+    modifier: Modifier = Modifier,
+    cacTuyen: List<Tuyen> = emptyList(),
+    tuyenChon: Int = 0,
+    diemDen: DiaDiem? = null,
+    /** true: bản đồ chạy theo xe. false: đứng yên để xem toàn tuyến. */
+    theoXe: Boolean = true,
+    /** Nhấn giữ trên bản đồ để chọn điểm đến. */
+    khiNhanGiu: (Double, Double) -> Unit = { _, _ -> },
+) {
     val ngu = LocalContext.current
+    val nhanGiu by rememberUpdatedState(khiNhanGiu)
     val vongDoi = LocalLifecycleOwner.current.lifecycle
     val khung = remember { MapView(ngu).apply { onCreate(null) } }
     var banDo by remember { mutableStateOf<MapLibreMap?>(null) }
@@ -79,7 +100,36 @@ fun BanDo(viTri: Location?, cameras: List<Camera>, modifier: Modifier = Modifier
                 .target(LatLng(21.0285, 105.8542))   // Hồ Gươm, khi chưa có GPS
                 .zoom(12.0)
                 .build()
+            m.addOnMapLongClickListener { d -> nhanGiu(d.latitude, d.longitude); true }
             m.setStyle(Style.Builder().fromUri(NEN_BAN_DO)) { kieu ->
+                // Tuyến đường: tuyến khác màu xám, tuyến đang chọn màu xanh đậm (vẽ dưới chấm camera).
+                kieu.addSource(GeoJsonSource("tuyen_khac"))
+                kieu.addLayer(
+                    LineLayer("tuyen_khac", "tuyen_khac").withProperties(
+                        lineColor("#90A4AE"), lineWidth(6f),
+                        lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND),
+                    )
+                )
+                kieu.addSource(GeoJsonSource("tuyen_chon"))
+                kieu.addLayer(
+                    LineLayer("tuyen_vien", "tuyen_chon").withProperties(
+                        lineColor("#FFFFFF"), lineWidth(10f),
+                        lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND),
+                    )
+                )
+                kieu.addLayer(
+                    LineLayer("tuyen_chon", "tuyen_chon").withProperties(
+                        lineColor("#1565C0"), lineWidth(7f),
+                        lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND),
+                    )
+                )
+                kieu.addSource(GeoJsonSource("dich"))
+                kieu.addLayer(
+                    CircleLayer("dich", "dich").withProperties(
+                        circleRadius(11f), circleColor("#D32F2F"),
+                        circleStrokeWidth(3f), circleStrokeColor("#FFFFFF"),
+                    )
+                )
                 // Chấm camera: đỏ = đèn đỏ, cam = tốc độ, tím = phạt nguội/giám sát. Chấm nhạt = chưa chắc.
                 kieu.addSource(GeoJsonSource("camera"))
                 kieu.addLayer(
@@ -129,12 +179,54 @@ fun BanDo(viTri: Location?, cameras: List<Camera>, modifier: Modifier = Modifier
         m.style?.getSourceAs<GeoJsonSource>("camera")?.setGeoJson(FeatureCollection.fromFeatures(ds))
     }
 
+    // Vẽ các tuyến và điểm đến; khi có tuyến mới thì thu bản đồ lại cho thấy trọn tuyến.
+    LaunchedEffect(cacTuyen, tuyenChon, diemDen, banDo) {
+        val m = banDo ?: return@LaunchedEffect
+        val kieu = m.style ?: return@LaunchedEffect
+        fun duong(t: Tuyen) = Feature.fromGeometry(
+            LineString.fromLngLats(List(t.lat.size) { Point.fromLngLat(t.lon[it], t.lat[it]) })
+        )
+        val chon = cacTuyen.getOrNull(tuyenChon)
+        kieu.getSourceAs<GeoJsonSource>("tuyen_khac")?.setGeoJson(
+            FeatureCollection.fromFeatures(cacTuyen.filterIndexed { i, _ -> i != tuyenChon }.map { duong(it) })
+        )
+        kieu.getSourceAs<GeoJsonSource>("tuyen_chon")?.setGeoJson(
+            FeatureCollection.fromFeatures(listOfNotNull(chon?.let { duong(it) }))
+        )
+        kieu.getSourceAs<GeoJsonSource>("dich")?.setGeoJson(
+            FeatureCollection.fromFeatures(listOfNotNull(diemDen?.let { Feature.fromGeometry(Point.fromLngLat(it.lon, it.lat)) }))
+        )
+        if (!theoXe && chon != null && chon.lat.size >= 2) {
+            val khungTuyen = LatLngBounds.Builder()
+                .includes(List(chon.lat.size) { LatLng(chon.lat[it], chon.lon[it]) })
+                .build()
+            val dp = ngu.resources.displayMetrics.density
+            val cao = khung.height.takeIf { it > 0 } ?: (800 * dp).toInt()
+            // Chừa chỗ cho ô tìm kiếm ở trên và bảng chọn tuyến ở dưới.
+            try {
+                m.animateCamera(
+                    CameraUpdateFactory.newLatLngBounds(
+                        khungTuyen, (40 * dp).toInt(), (150 * dp).toInt(), (40 * dp).toInt(), (cao * 0.48).toInt()
+                    ), 700
+                )
+                daCanhLanDau = true
+            } catch (e: Exception) { }
+        } else if (!theoXe && diemDen != null) {
+            m.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(diemDen.lat, diemDen.lon), 15.0), 700)
+        }
+    }
+
+    // Bắt đầu chạy theo xe (bấm Đi): lần vị trí tới sẽ phóng to lại vào chỗ xe.
+    LaunchedEffect(theoXe) { if (theoXe) daCanhLanDau = false }
+
     LaunchedEffect(viTri, banDo) {
         val m = banDo ?: return@LaunchedEffect
         val l = viTri ?: return@LaunchedEffect
         m.style?.getSourceAs<GeoJsonSource>("xe")?.setGeoJson(Point.fromLngLat(l.longitude, l.latitude))
         val dich = LatLng(l.latitude, l.longitude)
-        if (!daCanhLanDau) {
+        if (!theoXe) {
+            if (!daCanhLanDau && diemDen == null) { m.moveCamera(CameraUpdateFactory.newLatLngZoom(dich, 16.0)); daCanhLanDau = true }
+        } else if (!daCanhLanDau) {
             // Lần đầu: phóng to vào chỗ xe. Các lần sau chỉ dời theo xe, giữ mức phóng to anh đang xem.
             m.moveCamera(CameraUpdateFactory.newLatLngZoom(dich, 16.0))
             daCanhLanDau = true

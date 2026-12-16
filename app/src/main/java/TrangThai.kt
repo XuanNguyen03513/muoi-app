@@ -24,6 +24,14 @@ object TrangThai {
     val moTaDuLieu = MutableStateFlow("Đang nạp dữ liệu…")
     /** Danh sách camera để chấm lên bản đồ. */
     val cameras = MutableStateFlow<List<Camera>>(emptyList())
+
+    /** Điểm đến đã chọn và các tuyến tính được (tuyến 0 là tuyến được chọn sẵn). */
+    val diemDen = MutableStateFlow<DiaDiem?>(null)
+    val cacTuyen = MutableStateFlow<List<Tuyen>>(emptyList())
+    val tuyenChon = MutableStateFlow(0)
+    /** Đang tính tuyến / lỗi khi tính tuyến (mất mạng, máy chủ bận). */
+    val dangTinhTuyen = MutableStateFlow(false)
+    val loiTuyen = MutableStateFlow<String?>(null)
 }
 
 /** Giữ một bản dữ liệu dùng chung cho cả màn hình và dịch vụ, nạp một lần. */
