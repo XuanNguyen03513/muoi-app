@@ -28,7 +28,8 @@ class Tuyen(
 
 /**
  * Tìm địa chỉ và tính tuyến đường bằng hai dịch vụ mở, miễn phí, không cần khóa:
- *  - Photon (photon.komoot.io): tìm địa chỉ trên dữ liệu OpenStreetMap.
+ *  - Photon (photon.komoot.io): gợi ý địa điểm khi đang gõ.
+ *  - Nominatim (nominatim.openstreetmap.org): tìm đúng địa chỉ đầy đủ khi bấm Tìm (tối đa 1 lần/giây).
  *  - OSRM (router.project-osrm.org): tính tuyến cho ô tô trên dữ liệu OpenStreetMap,
  *    tự tránh các chỗ cấm rẽ, cấm quay đầu, đường một chiều mà bản đồ đã ghi.
  * Cần có mạng. Phần đọc kết quả tách riêng để thử được trên máy tính.
@@ -45,6 +46,83 @@ object TimDuong {
         return docDiaDiem(tai(url))
     }
 
+    /** Lần gọi Nominatim gần nhất: máy chủ miễn phí này chỉ cho tối đa 1 lần mỗi giây. */
+    @Volatile private var lucGoiNominatim = 0L
+
+    /**
+     * Tìm đúng một địa chỉ đầy đủ (bấm nút Tìm trên bàn phím) bằng Nominatim.
+     * Bản đồ mở ở Việt Nam hầu như chưa có số nhà, nên bỏ số nhà, tổ dân phố đi rồi tìm đường/ngõ;
+     * không thấy thì thử bớt dần các phần của địa chỉ.
+     */
+    fun timChinhXac(chu: String, ganLat: Double?, ganLon: Double?): List<DiaDiem> {
+        val (cach, soNha) = cachThuDiaChi(chu)
+        for (q in cach) {
+            val cho = 1100 - (System.currentTimeMillis() - lucGoiNominatim)
+            if (cho > 0) Thread.sleep(cho)
+            var url = "https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=vn&limit=6" +
+                "&accept-language=vi&q=" + URLEncoder.encode(q, "UTF-8")
+            if (ganLat != null && ganLon != null) {
+                // Ưu tiên (không bắt buộc) kết quả gần xe trong vòng khoảng 50 km.
+                url += "&viewbox=${ganLon - 0.5},${ganLat + 0.5},${ganLon + 0.5},${ganLat - 0.5}"
+            }
+            lucGoiNominatim = System.currentTimeMillis()
+            val ds = docNominatim(tai(url), soNha)
+            if (ds.isNotEmpty()) return ds
+        }
+        return emptyList()
+    }
+
+    /** Các cách viết địa chỉ để thử lần lượt, và số nhà đã bỏ ra (nếu có). */
+    fun cachThuDiaChi(chu: String): Pair<List<String>, String?> {
+        var phan = chu.split(',', ';').map { it.trim() }.filter { it.isNotEmpty() }
+            .map {
+                it.replace(Regex("^(?iu)p\\.\\s*"), "Phường ")
+                    .replace(Regex("^(?iu)q\\.\\s*"), "Quận ")
+                    .replace(Regex("^(?iu)(tp\\.?|thành phố)\\s+"), "")
+                    .trim()
+            }
+            .filterNot { Regex("(?iu)^(việt nam|vietnam|vn)$").matches(it) }
+            .filterNot { Regex("(?iu)^(tổ dân phố|tổ|tdp|khu phố|kp)(\\s.*)?$").matches(it) }
+        var soNha: String? = null
+        if (phan.isNotEmpty()) {
+            val m = Regex("^(?iu)(?:số nhà|số|sn|nhà)?\\s*(\\d+[a-z]?(?:/\\d+[a-z]?)*)(?:\\s+(.*))?$").find(phan[0])
+            if (m != null) {
+                soNha = m.groupValues[1]
+                val conLai = m.groupValues[2].trim()
+                phan = if (conLai.isEmpty()) phan.drop(1) else listOf(conLai) + phan.drop(1)
+            }
+        }
+        val cach = LinkedHashSet<String>()
+        if (phan.isNotEmpty()) {
+            cach.add(phan.joinToString(", "))
+            if (phan.size >= 3) cach.add(phan.first() + ", " + phan.last())
+            // "Ngõ 66 Yên Bình" -> thử thêm "Yên Bình, …"; "Ngõ 66" đứng riêng -> bỏ phần ngõ.
+            val ngo = Regex("(?iu)^(ngõ|ngách|hẻm|kiệt)\\s+[\\d/]+[a-z]?(?:\\s+(.+))?$").find(phan[0])
+            if (ngo != null && phan.size >= 2) {
+                val duong = ngo.groupValues[2].trim()
+                cach.add((if (duong.isEmpty()) phan.drop(1) else listOf(duong) + phan.drop(1)).joinToString(", "))
+            }
+            if (phan.size >= 2) cach.add(phan.first())
+        }
+        return cach.toList() to soNha
+    }
+
+    fun docNominatim(json: String, soNhaDaBo: String?): List<DiaDiem> {
+        val ds = JSONArray(json)
+        val ra = ArrayList<DiaDiem>()
+        for (i in 0 until ds.length()) {
+            val o = ds.getJSONObject(i)
+            val day = o.optString("display_name", "").split(",").map { it.trim() }
+                .filter { it.isNotEmpty() && it != "Việt Nam" && !Regex("^\\d{5,6}$").matches(it) }
+            val ten = o.optString("name", "").ifEmpty { day.firstOrNull() ?: "" }
+            if (ten.isEmpty()) continue
+            var diaChi = day.filter { it != ten }.distinct().joinToString(", ")
+            if (soNhaDaBo != null) diaChi = "Bản đồ chưa có số $soNhaDaBo, Muối dẫn tới đường này · $diaChi"
+            ra.add(DiaDiem(ten, diaChi, o.getString("lat").toDouble(), o.getString("lon").toDouble()))
+        }
+        return ra
+    }
+
     fun timTuyen(tuLat: Double, tuLon: Double, denLat: Double, denLon: Double): List<Tuyen> {
         val url = "https://router.project-osrm.org/route/v1/driving/" +
             "$tuLon,$tuLat;$denLon,$denLat?alternatives=3&overview=full&geometries=polyline&steps=true"
@@ -57,6 +135,9 @@ object TimDuong {
         for (i in 0 until ds.length()) {
             val f = ds.getJSONObject(i)
             val p = f.optJSONObject("properties") ?: continue
+            // Bỏ đường sắt, công trình đang xây, đường điện…: không phải chỗ ô tô đi tới.
+            if (p.optString("osm_key") in setOf("railway", "power", "waterway", "boundary") ||
+                p.optString("osm_value") == "construction") continue
             val toaDo = f.optJSONObject("geometry")?.optJSONArray("coordinates") ?: continue
             val soNha = p.optString("housenumber", "")
             val duong = p.optString("street", "")

@@ -346,21 +346,43 @@ private fun O_TimDiemDen(modifier: Modifier) {
     var dangTim by remember { mutableStateOf(false) }
     var loiTim by remember { mutableStateOf<String?>(null) }
     var lanTim by remember { mutableIntStateOf(0) }
+    var chinhXac by remember { mutableStateOf<List<DiaDiem>>(emptyList()) }
+    var dangTimChinhXac by remember { mutableStateOf(false) }
+    var loiChinhXac by remember { mutableStateOf<String?>(null) }
 
-    // Gõ xong 0,7 giây mới tìm, để không gửi quá nhiều yêu cầu lên máy chủ miễn phí.
-    LaunchedEffect(chu, lanTim) {
+    // Gợi ý khi đang gõ (Photon): gõ xong 0,7 giây mới tìm, để không gửi quá nhiều yêu cầu lên máy chủ miễn phí.
+    LaunchedEffect(chu) {
+        chinhXac = emptyList(); loiChinhXac = null
         if (!moDanhSach || chu.trim().length < 3) { ketQua = emptyList(); loiTim = null; return@LaunchedEffect }
         delay(700)
         dangTim = true
         val vt = TrangThai.viTri.value
         try {
             ketQua = withContext(Dispatchers.IO) { TimDuong.timDiaDiem(chu, vt?.latitude, vt?.longitude) }
-            loiTim = if (ketQua.isEmpty()) "Không thấy địa điểm nào. Anh thử gõ khác, ví dụ thêm tên quận." else null
+            loiTim = null
         } catch (e: Exception) {
             ketQua = emptyList()
             loiTim = "Chưa tìm được (cần có mạng)."
         } finally {
             dangTim = false
+        }
+    }
+
+    // Tìm đúng địa chỉ đầy đủ (Nominatim): chỉ khi bấm nút Tìm, theo quy định của máy chủ miễn phí.
+    LaunchedEffect(lanTim) {
+        if (lanTim == 0 || chu.trim().length < 3) return@LaunchedEffect
+        dangTimChinhXac = true
+        loiChinhXac = null
+        val vt = TrangThai.viTri.value
+        try {
+            chinhXac = withContext(Dispatchers.IO) { TimDuong.timChinhXac(chu, vt?.latitude, vt?.longitude) }
+            if (chinhXac.isEmpty()) loiChinhXac = "Bản đồ chưa có địa chỉ này. Anh thử gõ tên đường và phường/xã, " +
+                "hoặc nhấn giữ đúng chỗ trên bản đồ."
+        } catch (e: Exception) {
+            chinhXac = emptyList()
+            loiChinhXac = "Chưa tìm được (cần có mạng)."
+        } finally {
+            dangTimChinhXac = false
         }
     }
 
@@ -396,25 +418,41 @@ private fun O_TimDiemDen(modifier: Modifier) {
             modifier = Modifier.fillMaxWidth().onFocusChanged { moDanhSach = it.isFocused },
         )
         val ganDay = remember(moDanhSach, chu) { if (moDanhSach && chu.isEmpty()) LoTrinh.ganDay(ngu) else emptyList() }
-        val hien = if (ketQua.isNotEmpty()) ketQua else ganDay
-        if (moDanhSach && (hien.isNotEmpty() || dangTim || loiTim != null)) {
+        val hien = chinhXac + (if (ketQua.isNotEmpty()) ketQua else ganDay)
+        val coChu = chu.trim().length >= 3
+        if (moDanhSach && (hien.isNotEmpty() || coChu || dangTim || loiTim != null)) {
             Column(
                 Modifier.padding(top = 4.dp).fillMaxWidth()
                     .background(Color.White, RoundedCornerShape(14.dp))
                     .heightIn(max = 330.dp).verticalScroll(rememberScrollState())
             ) {
+                if (coChu && chinhXac.isEmpty()) {
+                    Text(
+                        if (dangTimChinhXac) "Đang tìm đúng địa chỉ…" else "🔍 Tìm đúng địa chỉ này (hoặc bấm nút Tìm trên bàn phím)",
+                        color = Color(0xFF1565C0), fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.fillMaxWidth().clickable { if (!dangTimChinhXac) lanTim++ }.padding(14.dp),
+                    )
+                }
+                val lcx = loiChinhXac
+                if (lcx != null && !dangTimChinhXac) Text(lcx, color = Do, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 14.dp))
+                if (chinhXac.isNotEmpty()) {
+                    Text("Đúng địa chỉ", color = Color.Gray, fontSize = 13.sp, modifier = Modifier.padding(start = 14.dp, top = 8.dp))
+                }
                 if (ketQua.isEmpty() && ganDay.isNotEmpty()) {
                     Text("Gần đây", color = Color.Gray, fontSize = 13.sp, modifier = Modifier.padding(start = 14.dp, top = 8.dp))
                 }
                 if (dangTim) Text("Đang tìm…", color = Color.Gray, fontSize = 15.sp, modifier = Modifier.padding(14.dp))
                 val lt = loiTim
                 if (lt != null && !dangTim) Text(lt, color = Do, fontSize = 15.sp, modifier = Modifier.padding(14.dp))
-                for (d in hien) {
+                for ((i, d) in hien.withIndex()) {
+                    if (i == chinhXac.size && i > 0 && ketQua.isNotEmpty()) {
+                        Text("Gợi ý khác", color = Color.Gray, fontSize = 13.sp, modifier = Modifier.padding(start = 14.dp, top = 8.dp))
+                    }
                     Column(Modifier.fillMaxWidth().clickable { chon(d) }.padding(horizontal = 14.dp, vertical = 10.dp)) {
                         Text(d.ten, color = Color.Black, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (d.diaChi.isNotEmpty()) Text(d.diaChi, color = Color.DarkGray, fontSize = 14.sp,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
