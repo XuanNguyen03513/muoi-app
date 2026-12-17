@@ -196,7 +196,7 @@ class CauNoi(private val ngauNhien: java.util.Random = java.util.Random()) {
             val t = s.doan.ten
             val ten = when {
                 t.isEmpty() -> "đường này"
-                Regex("(?iu)^(đường|phố|ngõ|ngách|hẻm|cầu)\s").containsMatchIn(t) -> t
+                Regex("(?iu)^(đường|phố|ngõ|ngách|hẻm|cầu)\\s").containsMatchIn(t) -> t
                 else -> "đường $t"
             }
             "Anh ơi, $ten cấm ô tô$gio. Anh tìm chỗ quay ra nhé."

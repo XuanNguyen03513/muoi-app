@@ -274,7 +274,7 @@ fun ManHinhChinh() {
         val tuyenDangChon = cacTuyen.getOrNull(tuyenChon)
         val tramHien = remember(tuyenDangChon, oXe, cameras) {
             tuyenDangChon?.trams?.map { it.tram }
-                ?: viTri?.let { l -> TrangThai.kho?.tramGan(l.latitude, l.longitude) }.orEmpty()
+                ?: viTri?.let { l -> DuLieuChung.kho?.tramGan(l.latitude, l.longitude) }.orEmpty()
         }
         BanDo(
             viTri, cameras, Modifier.fillMaxSize(),
