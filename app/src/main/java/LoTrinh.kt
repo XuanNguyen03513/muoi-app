@@ -24,7 +24,9 @@ object LoTrinh {
         saiSoLucTinh = if (tu.hasAccuracy()) tu.accuracy else 999f
         Thread {
             try {
-                val ds = TimDuong.timTuyen(tu.latitude, tu.longitude, diemDen.lat, diemDen.lon)
+                val ds = TimDuong.timTuyen(
+                    listOf(tu.latitude to tu.longitude) + conPhaiDung().map { it.lat to it.lon } + listOf(diemDen.lat to diemDen.lon)
+                )
                 val kho = DuLieuChung.kho
                 val coCam = if (kho == null) ds else ds.map { it.kemCamera(TimDuong.cameraTrenTuyen(it, kho)) }
                 if (lan != lanTinh) return@Thread   // đã có lần tính mới hơn
@@ -46,6 +48,8 @@ object LoTrinh {
     /** Chọn điểm đến. Chưa biết vị trí hiện tại thì chờ, có vị trí là tính ngay. */
     fun chonDiemDen(d: DiaDiem) {
         val l = TrangThai.viTri.value
+        TrangThai.diemDungDaQua.value = 0
+        TrangThai.dangThemDiemDung.value = false
         lanTinh++
         TrangThai.cacTuyen.value = emptyList()
         TrangThai.tuyenChon.value = 0
@@ -57,6 +61,34 @@ object LoTrinh {
         }
     }
     
+    // ---- Điểm dừng giữa đường (tối đa 3) ----
+    const val TOI_DA_DIEM_DUNG = 3
+
+    /** Các điểm dừng chưa tới, theo thứ tự. */
+    fun conPhaiDung(): List<DiaDiem> = TrangThai.diemDung.value.drop(TrangThai.diemDungDaQua.value)
+
+    fun themDiemDung(d: DiaDiem) {
+        TrangThai.dangThemDiemDung.value = false
+        val ds = TrangThai.diemDung.value
+        if (ds.size >= TOI_DA_DIEM_DUNG) return
+        TrangThai.diemDung.value = ds + d
+        tinhLai()
+    }
+
+    fun xoaDiemDung(i: Int) {
+        TrangThai.diemDung.value = TrangThai.diemDung.value.filterIndexed { k, _ -> k != i }
+        tinhLai()
+    }
+
+    /** Đưa điểm dừng thứ i lên trước một bậc. */
+    fun lenDiemDung(i: Int) {
+        val ds = TrangThai.diemDung.value.toMutableList()
+        if (i <= 0 || i >= ds.size) return
+        ds[i - 1] = ds[i].also { ds[i] = ds[i - 1] }
+        TrangThai.diemDung.value = ds
+        tinhLai()
+    }
+
     /** Bấm "Thử lại" sau khi lỗi mạng. */
     fun tinhLai() {
         val d = TrangThai.diemDen.value ?: return
@@ -67,6 +99,9 @@ object LoTrinh {
     fun huy() {
         lanTinh++
         TrangThai.diemDen.value = null
+        TrangThai.diemDung.value = emptyList()
+        TrangThai.diemDungDaQua.value = 0
+        TrangThai.dangThemDiemDung.value = false
         TrangThai.cacTuyen.value = emptyList()
         TrangThai.tuyenChon.value = 0
         TrangThai.dangTinhTuyen.value = false
@@ -79,8 +114,26 @@ object LoTrinh {
      *  - xe đã đi lệch khỏi tuyến hơn 120 m (rẽ khác đường).
      * Không tính lại quá dày: cách nhau ít nhất 30 giây.
      */
-    fun khiCoViTri(l: Location) {
-        val den = TrangThai.diemDen.value ?: return
+    fun khiCoViTri(l: Location): String? {
+        val den = TrangThai.diemDen.value ?: return null
+        // Tới điểm dừng (khi đang đi): báo, rồi tuyến tiếp theo đi tới điểm dừng sau / điểm đến.
+        var cau: String? = null
+        val tiep = conPhaiDung().firstOrNull()
+        if (tiep != null && TrangThai.dangChay.value) {
+            val saiSoTam = if (l.hasAccuracy()) minOf(l.accuracy, 40f) else 40f
+            if (HinhHoc.khoangCach(l.latitude, l.longitude, tiep.lat, tiep.lon) < 100 + saiSoTam) {
+                val so = TrangThai.diemDungDaQua.value + 1
+                TrangThai.diemDungDaQua.value = so
+                val conLai = conPhaiDung()
+                cau = "Đã tới điểm dừng $so, ${tiep.ten}. " +
+                    (if (conLai.isEmpty()) "Tiếp theo Muối đưa anh tới ${den.ten}." else "Điểm dừng tiếp theo là ${conLai[0].ten}.")
+            }
+        }
+        khiCoViTriTinhLai(l, den)
+        return cau
+    }
+
+    private fun khiCoViTriTinhLai(l: Location, den: DiaDiem) {
         val ds = TrangThai.cacTuyen.value
         if (TrangThai.dangTinhTuyen.value) return
         // Đang chờ vị trí (chọn điểm đến khi chưa có vị trí): có vị trí là tính ngay.
@@ -114,6 +167,16 @@ object LoTrinh {
 
     /** Mở Google Maps dẫn đường tới điểm đến (Google Maps tự chọn đường). */
     fun moGoogleMaps(ngu: Context, den: DiaDiem): Boolean {
+        val dung = conPhaiDung()
+        if (dung.isNotEmpty()) {
+            // Có điểm dừng: dùng đường dẫn chỉ đường của Google Maps (nhận được các điểm dừng).
+            val url = "https://www.google.com/maps/dir/?api=1&travelmode=driving&dir_action=navigate" +
+                "&destination=${den.lat},${den.lon}&waypoints=" + Uri.encode(dung.joinToString("|") { "${it.lat},${it.lon}" })
+            val y = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            return try { ngu.startActivity(Intent(y).setPackage("com.google.android.apps.maps")); true } catch (e: Exception) {
+                try { ngu.startActivity(y); true } catch (e2: Exception) { false }
+            }
+        }
         val dh = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=${den.lat},${den.lon}&mode=d"))
             .setPackage("com.google.android.apps.maps")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -126,6 +189,37 @@ object LoTrinh {
             } catch (e2: Exception) { false }
         }
     }
+
+    // ---- Địa điểm hay đi (⭐): anh tự lưu, chỉ nằm trong điện thoại, tối đa 12 điểm. ----
+    private const val KHOA_HAY_DI = "dia_diem_hay_di"
+
+    private fun docDs(ngu: Context, khoa: String): List<DiaDiem> = try {
+        val a = JSONArray(ngu.getSharedPreferences("cai_dat", 0).getString(khoa, "[]"))
+        (0 until a.length()).map {
+            val o = a.getJSONObject(it)
+            DiaDiem(o.getString("ten"), o.optString("dia_chi"), o.getDouble("lat"), o.getDouble("lon"))
+        }
+    } catch (e: Exception) { emptyList() }
+
+    private fun ghiDs(ngu: Context, khoa: String, ds: List<DiaDiem>) {
+        val a = JSONArray()
+        for (x in ds) a.put(JSONObject().put("ten", x.ten).put("dia_chi", x.diaChi).put("lat", x.lat).put("lon", x.lon))
+        ngu.getSharedPreferences("cai_dat", 0).edit().putString(khoa, a.toString()).apply()
+    }
+
+    private fun cungCho(a: DiaDiem, b: DiaDiem) = HinhHoc.khoangCach(a.lat, a.lon, b.lat, b.lon) < 30
+
+    fun hayDi(ngu: Context): List<DiaDiem> = docDs(ngu, KHOA_HAY_DI)
+
+    fun laHayDi(ngu: Context, d: DiaDiem) = hayDi(ngu).any { cungCho(it, d) }
+
+    /** Lưu với tên anh đặt (ví dụ "Nhà", "Công ty may"); trùng chỗ thì thay tên. */
+    fun luuHayDi(ngu: Context, d: DiaDiem, ten: String) {
+        val moi = d.copy(ten = ten.trim().ifEmpty { d.ten })
+        ghiDs(ngu, KHOA_HAY_DI, (hayDi(ngu).filterNot { cungCho(it, d) } + moi).take(12))
+    }
+
+    fun boHayDi(ngu: Context, d: DiaDiem) = ghiDs(ngu, KHOA_HAY_DI, hayDi(ngu).filterNot { cungCho(it, d) })
 
     // ---- Điểm đến gần đây: chỉ lưu trong điện thoại, tối đa 6 điểm. ----
     private const val KHOA_GAN_DAY = "diem_den_gan_day"

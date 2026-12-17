@@ -27,6 +27,12 @@ object TrangThai {
 
     /** Điểm đến đã chọn và các tuyến tính được (tuyến 0 là tuyến được chọn sẵn). */
     val diemDen = MutableStateFlow<DiaDiem?>(null)
+    /** Các điểm dừng giữa đường (tối đa 3), theo thứ tự đi. */
+    val diemDung = MutableStateFlow<List<DiaDiem>>(emptyList())
+    /** Số điểm dừng đã tới (khi đang đi). */
+    val diemDungDaQua = MutableStateFlow(0)
+    /** Đang chọn điểm dừng: ô tìm kiếm và nhấn giữ bản đồ sẽ thêm điểm dừng thay vì đổi điểm đến. */
+    val dangThemDiemDung = MutableStateFlow(false)
     val cacTuyen = MutableStateFlow<List<Tuyen>>(emptyList())
     val tuyenChon = MutableStateFlow(0)
     /** Đang tính tuyến / lỗi khi tính tuyến (mất mạng, máy chủ bận). */

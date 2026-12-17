@@ -52,6 +52,7 @@ fun BanDo(
     cacTuyen: List<Tuyen> = emptyList(),
     tuyenChon: Int = 0,
     diemDen: DiaDiem? = null,
+    diemDung: List<DiaDiem> = emptyList(),
     /** true: bản đồ chạy theo xe. false: đứng yên để xem toàn tuyến. */
     theoXe: Boolean = true,
     /** Nhấn giữ trên bản đồ để chọn điểm đến. */
@@ -123,6 +124,13 @@ fun BanDo(
                         lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND),
                     )
                 )
+                kieu.addSource(GeoJsonSource("dung"))
+                kieu.addLayer(
+                    CircleLayer("dung", "dung").withProperties(
+                        circleRadius(9f), circleColor("#F57C00"),
+                        circleStrokeWidth(3f), circleStrokeColor("#FFFFFF"),
+                    )
+                )
                 kieu.addSource(GeoJsonSource("dich"))
                 kieu.addLayer(
                     CircleLayer("dich", "dich").withProperties(
@@ -180,7 +188,7 @@ fun BanDo(
     }
 
     // Vẽ các tuyến và điểm đến; khi có tuyến mới thì thu bản đồ lại cho thấy trọn tuyến.
-    LaunchedEffect(cacTuyen, tuyenChon, diemDen, banDo) {
+    LaunchedEffect(cacTuyen, tuyenChon, diemDen, diemDung, banDo) {
         val m = banDo ?: return@LaunchedEffect
         val kieu = m.style ?: return@LaunchedEffect
         fun duong(t: Tuyen) = Feature.fromGeometry(
@@ -192,6 +200,9 @@ fun BanDo(
         )
         kieu.getSourceAs<GeoJsonSource>("tuyen_chon")?.setGeoJson(
             FeatureCollection.fromFeatures(listOfNotNull(chon?.let { duong(it) }))
+        )
+        kieu.getSourceAs<GeoJsonSource>("dung")?.setGeoJson(
+            FeatureCollection.fromFeatures(diemDung.map { Feature.fromGeometry(Point.fromLngLat(it.lon, it.lat)) })
         )
         kieu.getSourceAs<GeoJsonSource>("dich")?.setGeoJson(
             FeatureCollection.fromFeatures(listOfNotNull(diemDen?.let { Feature.fromGeometry(Point.fromLngLat(it.lon, it.lat)) }))

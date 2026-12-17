@@ -88,21 +88,71 @@ object TimDuong {
      * để không ra "cao tốc Hưng Yên" khi gõ "đường Yên Bình".
      */
     fun timChinhXacPhoton(chu: String, ganLat: Double?, ganLon: Double?): List<DiaDiem> {
-        val (cach, duong, thieu) = cachThuPhoton(chu)
-        if (cach.isEmpty()) return emptyList()
-        val loi = ArrayList<Exception>()
-        for (q in cach) {
-            val ds = try { timDiaDiem(q, ganLat, ganLon) } catch (e: Exception) { loi.add(e); continue }
-            val hop = locTheoDuong(ds, duong, chu)
+        var soLanHoi = 0
+        var soLanLoi = 0
+        var loiMang: Exception? = null
+        for (muc in mucTimPhoton(chu)) {
+            val gop = ArrayList<DiaDiem>()
+            for (q in muc.cach) {
+                if (soLanHoi >= 10) break
+                soLanHoi++
+                val ds = try { timDiaDiem(q, ganLat, ganLon) } catch (e: Exception) { loiMang = e; soLanLoi++; continue }
+                for (d in ds) if (gop.none { HinhHoc.khoangCach(it.lat, it.lon, d.lat, d.lon) < 30 && it.ten == d.ten }) gop.add(d)
+            }
+            val hop = locTheoDuong(gop, muc.chinh, chu, khopHet = muc.khopHet)
             if (hop.isNotEmpty()) return hop.map { d ->
-                val coNgo = thieu.firstOrNull { it.startsWith("ngõ") || it.startsWith("ngách") }
-                val conThieu = thieu.filterNot { it == coNgo && boDau(d.ten).contains(boDau(it)) }
+                val conThieu = muc.thieu.filterNot { boDau(d.ten).contains(boDau(it)) }
                 if (conThieu.isEmpty()) d
-                else d.copy(diaChi = "Bản đồ chưa có ${conThieu.joinToString(", ")}, Muối dẫn tới đường này · ${d.diaChi}")
+                else d.copy(diaChi = "Bản đồ chưa có ${conThieu.joinToString(", ")}, Muối dẫn tới đây · ${d.diaChi}")
             }
         }
-        if (loi.size == cach.size) throw loi.first()
+        // Không lần hỏi nào được (mất mạng): báo lỗi mạng thay vì báo "không có địa chỉ".
+        if (soLanHoi > 0 && soLanLoi == soLanHoi) loiMang?.let { throw it }
         return emptyList()
+    }
+
+    /** Một bậc tìm: phần chính (đường, thôn, ga...), các cách hỏi, những phần đứng trước mà bản đồ chưa có. */
+    class MucTim(val chinh: String, val cach: List<String>, val thieu: List<String>, val khopHet: Boolean)
+
+    private val DAU_HANH_CHINH = Regex("(?iu)^(xã|phường|thị trấn|thị xã|huyện|quận|tỉnh|thành phố)\\s")
+
+    /**
+     * Các bậc tìm, từ cụ thể tới chung: "Công ty may Bắc Hà, thôn Mậu Chử, xã Liêm Hà, Ninh Bình"
+     * -> thử "Công ty may Bắc Hà", không có thì "thôn Mậu Chử", rồi "xã Liêm Hà". Không bao giờ chỉ tìm tỉnh/thành phố.
+     */
+    fun mucTimPhoton(chu: String): List<MucTim> {
+        val (cach, soNha) = cachThuDiaChi(chu)
+        if (cach.isEmpty()) return emptyList()
+        var phan = cach[0].split(", ").map { it.trim() }.filter { it.isNotEmpty() }
+        val thieu0 = ArrayList<String>()
+        if (soNha != null) thieu0.add("số $soNha")
+        val ngo = Regex("(?iu)^((?:ngõ|ngách|hẻm|kiệt)\\s+[\\d/]+[a-z]?)(?:\\s+(.+))?$").find(phan[0])
+        if (ngo != null) {
+            thieu0.add(ngo.groupValues[1].lowercase())
+            val sau = ngo.groupValues[2].trim()
+            phan = if (sau.isEmpty()) phan.drop(1) else listOf(sau) + phan.drop(1)
+        }
+        val ra = ArrayList<MucTim>()
+        val cuoi = if (phan.size == 1) 0 else phan.size - 2
+        for (k in 0..cuoi) {
+            val chinh = phan[k]
+            val sau = phan.drop(k + 1)
+            val c = LinkedHashSet<String>()
+            sau.firstOrNull()?.let { c.add("$chinh, $it") }
+            if (sau.size >= 2) { c.add("$chinh, ${sau.last()}"); c.add("$chinh, ${sau[sau.size - 2]}") }
+            c.add(chinh)
+            val thieu = thieu0 + phan.take(k)
+            // Đường phố (bậc đầu): kết quả chứa tên là được. Thôn, xã, phường...: phải đúng tên.
+            val khopHet = k > 0 || DAU_HANH_CHINH.containsMatchIn(chinh + " ")
+            ra.add(MucTim(chinh, c.toList(), thieu, khopHet))
+        }
+        return ra
+    }
+
+    /** Bậc đầu của mucTimPhoton, để thử: (các cách hỏi, tên đường chính, phần bản đồ có thể chưa có). */
+    fun cachThuPhoton(chu: String): Triple<List<String>, String, List<String>> {
+        val m = mucTimPhoton(chu).firstOrNull() ?: return Triple(emptyList(), "", emptyList())
+        return Triple(m.cach, m.chinh, m.thieu)
     }
 
     /** Bỏ dấu, chữ thường: "Đường Yên Bình" -> "duong yen binh". */
@@ -112,39 +162,14 @@ object TimDuong {
 
     /** Tên đường bỏ chữ "đường", "phố": "đường Yên Bình" -> "yen binh". */
     fun loiTenDuong(chu: String): String =
-        boDau(chu).replace(Regex("^(duong|pho|d\\.|dg)\\s+"), "").trim()
-
-    /**
-     * Các cách viết để hỏi Photon, tên đường chính, và những phần bản đồ có thể chưa có (số nhà, ngõ).
-     * "Số 17, ngõ 84, đường Yên Bình, Tổ 15, Yên Nghĩa, Hà Đông, Hà Nội" ->
-     *   ["đường Yên Bình, Yên Nghĩa", "đường Yên Bình, Hà Đông", "đường Yên Bình, Hà Nội", "đường Yên Bình", ...], "đường Yên Bình", ["số 17", "ngõ 84"]
-     */
-    fun cachThuPhoton(chu: String): Triple<List<String>, String, List<String>> {
-        val (cach, soNha) = cachThuDiaChi(chu)
-        if (cach.isEmpty()) return Triple(emptyList(), "", emptyList())
-        var phan = cach[0].split(", ").map { it.trim() }.filter { it.isNotEmpty() }
-        val thieu = ArrayList<String>()
-        if (soNha != null) thieu.add("số $soNha")
-        val ngo = Regex("(?iu)^((?:ngõ|ngách|hẻm|kiệt)\\s+[\\d/]+[a-z]?)(?:\\s+(.+))?$").find(phan[0])
-        if (ngo != null) {
-            thieu.add(ngo.groupValues[1].lowercase())
-            val sau = ngo.groupValues[2].trim()
-            phan = if (sau.isEmpty()) phan.drop(1) else listOf(sau) + phan.drop(1)
-        }
-        if (phan.isEmpty()) return Triple(emptyList(), "", thieu)
-        val duong = phan[0]
-        val ra = LinkedHashSet<String>()
-        for (p in phan.drop(1)) ra.add("$duong, $p")
-        ra.add(duong)
-        return Triple(ra.toList(), duong, thieu)
-    }
+        boDau(chu).replace(Regex("^(duong|pho|d\\.|dg|thon|xom|ap|ban|lang|khu pho|khu|to dan pho|tdp|ga|xa|phuong|thi tran|thi xa|huyen|quan|tinh|thanh pho|cong ty|cty)\\s+"), "").trim()
 
     /** Chỉ giữ kết quả có tên đường đã gõ; kết quả cùng phường/quận/thành phố đã gõ thì xếp trước. */
-    fun locTheoDuong(ds: List<DiaDiem>, duong: String, chuGoc: String): List<DiaDiem> {
+    fun locTheoDuong(ds: List<DiaDiem>, duong: String, chuGoc: String, khopHet: Boolean = false): List<DiaDiem> {
         val loi = loiTenDuong(duong)
         if (loi.length < 3) return ds
         val goc = boDau(chuGoc)
-        return ds.filter { boDau(it.ten).contains(loi) }
+        return ds.filter { if (khopHet) loiTenDuong(it.ten) == loi else (" " + boDau(it.ten) + " ").contains(" $loi ") }
             .sortedByDescending { d ->
                 val diem = d.diaChi.split(",").map { boDau(it) }.filter { it.length >= 3 }.count { goc.contains(it) }
                 diem * 10 + (if (loiTenDuong(d.ten) == loi) 1 else 0)
@@ -209,9 +234,17 @@ object TimDuong {
         return ra
     }
 
-    fun timTuyen(tuLat: Double, tuLon: Double, denLat: Double, denLon: Double): List<Tuyen> {
-        val url = "https://router.project-osrm.org/route/v1/driving/" +
-            "$tuLon,$tuLat;$denLon,$denLat?alternatives=3&overview=full&geometries=polyline&steps=true"
+    fun timTuyen(tuLat: Double, tuLon: Double, denLat: Double, denLon: Double): List<Tuyen> =
+        timTuyen(listOf(tuLat to tuLon, denLat to denLon))
+
+    /**
+     * Tuyến đi qua lần lượt các điểm (lat, lon): điểm đầu, các điểm dừng, điểm cuối.
+     * Có điểm dừng thì máy chủ chỉ đưa ra một tuyến (không có tuyến khác để chọn).
+     */
+    fun timTuyen(diem: List<Pair<Double, Double>>): List<Tuyen> {
+        val toaDo = diem.joinToString(";") { "${it.second},${it.first}" }
+        val khac = if (diem.size == 2) "alternatives=3" else "alternatives=false"
+        val url = "https://router.project-osrm.org/route/v1/driving/$toaDo?$khac&overview=full&geometries=polyline&steps=true"
         return docTuyen(tai(url))
     }
 
@@ -222,7 +255,9 @@ object TimDuong {
             val f = ds.getJSONObject(i)
             val p = f.optJSONObject("properties") ?: continue
             // Bỏ đường sắt, công trình đang xây, đường điện…: không phải chỗ ô tô đi tới.
-            if (p.optString("osm_key") in setOf("railway", "power", "waterway", "boundary") ||
+            // (Riêng nhà ga thì giữ: "Ga Vũ Ẻn" là chỗ ô tô tới được.)
+            val laGa = p.optString("osm_key") == "railway" && p.optString("osm_value") in setOf("station", "halt")
+            if (!laGa && p.optString("osm_key") in setOf("railway", "power", "waterway", "boundary") ||
                 p.optString("osm_value") == "construction") continue
             val toaDo = f.optJSONObject("geometry")?.optJSONArray("coordinates") ?: continue
             val soNha = p.optString("housenumber", "")

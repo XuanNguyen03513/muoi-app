@@ -122,7 +122,7 @@ class ChuyenDiService : Service(), LocationListener {
         // Đang có GPS tốt (dưới 5 giây) thì bỏ qua vị trí kém chính xác từ mạng, tránh chấm xe nhảy lung tung.
         if (!laGps && lucCoGps != 0L && viTri.elapsedRealtimeNanos - lucCoGps < 5_000_000_000L) return
         TrangThai.viTri.value = viTri
-        LoTrinh.khiCoViTri(viTri)
+        LoTrinh.khiCoViTri(viTri)?.let { giong?.noi(it) }
         canhBao(viTri)
     }
 

@@ -64,6 +64,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.material3.AlertDialog
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -193,6 +196,7 @@ fun ManHinhChinh() {
     val tuyenChon by TrangThai.tuyenChon.collectAsState()
     val dangTinhTuyen by TrangThai.dangTinhTuyen.collectAsState()
     val loiTuyen by TrangThai.loiTuyen.collectAsState()
+    val diemDung by TrangThai.diemDung.collectAsState()
     LaunchedEffect(Unit) { DuLieuChung.napNeuCan(ngu) }
     var canhBao by remember { mutableStateOf<String?>(null) }
     var canMoCaiDatApp by remember { mutableStateOf(false) }
@@ -267,12 +271,12 @@ fun ManHinhChinh() {
     Box(Modifier.fillMaxSize()) {
         BanDo(
             viTri, cameras, Modifier.fillMaxSize(),
-            cacTuyen = cacTuyen, tuyenChon = tuyenChon, diemDen = diemDen,
+            cacTuyen = cacTuyen, tuyenChon = tuyenChon, diemDen = diemDen, diemDung = diemDung,
             theoXe = dangChay || diemDen == null,
             khiNhanGiu = { la, lo ->
-                if (!TrangThai.dangChay.value) LoTrinh.chonDiemDen(
-                    DiaDiem("Điểm chọn trên bản đồ", String.format(Locale.US, "%.5f, %.5f", la, lo), la, lo)
-                )
+                val d = DiaDiem("Điểm chọn trên bản đồ", String.format(Locale.US, "%.5f, %.5f", la, lo), la, lo)
+                if (TrangThai.dangThemDiemDung.value) LoTrinh.themDiemDung(d.copy(ten = "Điểm dừng chọn trên bản đồ"))
+                else if (!TrangThai.dangChay.value) LoTrinh.chonDiemDen(d)
             },
         )
 
@@ -325,7 +329,7 @@ fun ManHinhChinh() {
         ) {
             val den = diemDen
             if (!dangChay && den != null) {
-                BangLoTrinh(den, cacTuyen, tuyenChon, dangTinhTuyen, loiTuyen,
+                BangLoTrinh(den, diemDung, cacTuyen, tuyenChon, dangTinhTuyen, loiTuyen,
                     diMaps = { batDau(voiMaps = true) },
                     diMuoi = { batDau(voiMaps = false) },
                 )
@@ -401,24 +405,41 @@ private fun O_TimDiemDen(modifier: Modifier, timBangMaps: (String) -> Unit) {
         }
     }
 
+    val themDung by TrangThai.dangThemDiemDung.collectAsState()
+    val oNhap = remember { FocusRequester() }
+    // Bấm "＋ Thêm điểm dừng": xóa ô, mở bàn phím để gõ điểm dừng.
+    LaunchedEffect(themDung) {
+        if (themDung) { chu = ""; moDanhSach = true; try { oNhap.requestFocus() } catch (e: Exception) {} }
+        else TrangThai.diemDen.value?.let { if (chu.isEmpty()) chu = it.ten }
+    }
+
     fun chon(d: DiaDiem) {
-        chu = d.ten
         moDanhSach = false
         ketQua = emptyList()
         tieuDiem.clearFocus()
         LoTrinh.luuGanDay(ngu, d)
-        LoTrinh.chonDiemDen(d)
+        if (TrangThai.dangThemDiemDung.value) {
+            chu = TrangThai.diemDen.value?.ten ?: ""
+            LoTrinh.themDiemDung(d)
+        } else {
+            chu = d.ten
+            LoTrinh.chonDiemDen(d)
+        }
     }
 
     Column(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
         TextField(
             value = chu,
             onValueChange = { chu = it; moDanhSach = true },
-            placeholder = { Text("Đi đến đâu?", fontSize = 18.sp) },
+            placeholder = { Text(if (themDung) "Thêm điểm dừng ở đâu?" else "Đi đến đâu?", fontSize = 18.sp) },
             singleLine = true,
             textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 18.sp),
             trailingIcon = {
-                if (chu.isNotEmpty()) TextButton(onClick = {
+                if (themDung) TextButton(onClick = {
+                    TrangThai.dangThemDiemDung.value = false
+                    tieuDiem.clearFocus(); ketQua = emptyList(); loiTim = null
+                }) { Text("Thôi", fontSize = 16.sp, color = Color.DarkGray) }
+                else if (chu.isNotEmpty()) TextButton(onClick = {
                     chu = ""; ketQua = emptyList(); loiTim = null
                     LoTrinh.huy()
                 }) { Text("✕", fontSize = 20.sp, color = Color.DarkGray) }
@@ -430,10 +451,15 @@ private fun O_TimDiemDen(modifier: Modifier, timBangMaps: (String) -> Unit) {
                 focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
             ),
             shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.fillMaxWidth().onFocusChanged { moDanhSach = it.isFocused },
+            modifier = Modifier.fillMaxWidth().focusRequester(oNhap).onFocusChanged { moDanhSach = it.isFocused },
         )
-        val ganDay = remember(moDanhSach, chu) { if (moDanhSach && chu.isEmpty()) LoTrinh.ganDay(ngu) else emptyList() }
-        val hien = chinhXac + (if (ketQua.isNotEmpty()) ketQua else ganDay)
+        val hayDi = remember(moDanhSach, chu) { if (moDanhSach && chu.isEmpty()) LoTrinh.hayDi(ngu) else emptyList() }
+        val ganDay = remember(moDanhSach, chu) {
+            if (moDanhSach && chu.isEmpty()) LoTrinh.ganDay(ngu).filterNot { g ->
+                hayDi.any { HinhHoc.khoangCach(it.lat, it.lon, g.lat, g.lon) < 30 }
+            } else emptyList()
+        }
+        val hien = chinhXac + (if (ketQua.isNotEmpty()) ketQua else hayDi + ganDay)
         val coChu = chu.trim().length >= 3
         if (moDanhSach && (hien.isNotEmpty() || coChu || dangTim || loiTim != null)) {
             Column(
@@ -463,8 +489,9 @@ private fun O_TimDiemDen(modifier: Modifier, timBangMaps: (String) -> Unit) {
                 if (chinhXac.isNotEmpty()) {
                     Text("Đúng địa chỉ", color = Color.Gray, fontSize = 13.sp, modifier = Modifier.padding(start = 14.dp, top = 8.dp))
                 }
-                if (ketQua.isEmpty() && ganDay.isNotEmpty()) {
-                    Text("Gần đây", color = Color.Gray, fontSize = 13.sp, modifier = Modifier.padding(start = 14.dp, top = 8.dp))
+                if (ketQua.isEmpty() && hayDi.isNotEmpty() && chinhXac.isEmpty()) {
+                    Text("⭐ Hay đi", color = Color(0xFFB8860B), fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(start = 14.dp, top = 8.dp))
                 }
                 if (dangTim) Text("Đang tìm…", color = Color.Gray, fontSize = 15.sp, modifier = Modifier.padding(14.dp))
                 val lt = loiTim
@@ -472,6 +499,9 @@ private fun O_TimDiemDen(modifier: Modifier, timBangMaps: (String) -> Unit) {
                 for ((i, d) in hien.withIndex()) {
                     if (i == chinhXac.size && i > 0 && ketQua.isNotEmpty()) {
                         Text("Gợi ý khác", color = Color.Gray, fontSize = 13.sp, modifier = Modifier.padding(start = 14.dp, top = 8.dp))
+                    }
+                    if (ketQua.isEmpty() && i == chinhXac.size + hayDi.size && ganDay.isNotEmpty()) {
+                        Text("Gần đây", color = Color.Gray, fontSize = 13.sp, modifier = Modifier.padding(start = 14.dp, top = 8.dp))
                     }
                     Column(Modifier.fillMaxWidth().clickable { chon(d) }.padding(horizontal = 14.dp, vertical = 10.dp)) {
                         Text(d.ten, color = Color.Black, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
@@ -489,6 +519,7 @@ private fun O_TimDiemDen(modifier: Modifier, timBangMaps: (String) -> Unit) {
 @Composable
 private fun BangLoTrinh(
     den: DiaDiem,
+    diemDung: List<DiaDiem>,
     cacTuyen: List<Tuyen>,
     tuyenChon: Int,
     dangTinh: Boolean,
@@ -500,6 +531,50 @@ private fun BangLoTrinh(
         Text("Đến: " + den.ten, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         TextButton(onClick = { LoTrinh.huy() }) { Text("Hủy", color = XamNhat, fontSize = 16.sp) }
+    }
+    // Các điểm dừng: ↑ đưa lên trước, ✕ bỏ.
+    diemDung.forEachIndexed { i, d ->
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Text("Dừng ${i + 1}: " + d.ten, color = Color(0xFFFFB74D), fontSize = 16.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            if (i > 0) TextButton(onClick = { LoTrinh.lenDiemDung(i) }) { Text("↑", color = Color.White, fontSize = 18.sp) }
+            TextButton(onClick = { LoTrinh.xoaDiemDung(i) }) { Text("✕", color = XamNhat, fontSize = 16.sp) }
+        }
+    }
+    val ngu = LocalContext.current
+    var daLuu by remember(den) { mutableStateOf(LoTrinh.laHayDi(ngu, den)) }
+    var hoiTen by remember { mutableStateOf(false) }
+    val themDung by TrangThai.dangThemDiemDung.collectAsState()
+    if (themDung) {
+        Text("Gõ tên điểm dừng ở ô phía trên, hoặc nhấn giữ đúng chỗ trên bản đồ.", color = Vang, fontSize = 15.sp,
+            textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
+    } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        if (diemDung.size < LoTrinh.TOI_DA_DIEM_DUNG) {
+            TextButton(onClick = { TrangThai.dangThemDiemDung.value = true }) {
+                Text("＋ Thêm điểm dừng", color = Color(0xFFFFB74D), fontSize = 16.sp)
+            }
+        } else Spacer(Modifier.width(1.dp))
+        TextButton(onClick = { if (daLuu) { LoTrinh.boHayDi(ngu, den); daLuu = false } else hoiTen = true }) {
+            Text(if (daLuu) "⭐ Đã lưu (bấm để bỏ)" else "☆ Lưu điểm này", color = Vang, fontSize = 16.sp)
+        }
+    }
+    if (hoiTen) {
+        var ten by remember { mutableStateOf(if (den.ten.startsWith("Điểm chọn")) "" else den.ten) }
+        AlertDialog(
+            onDismissRequest = { hoiTen = false },
+            title = { Text("Lưu vào ⭐ Hay đi") },
+            text = {
+                Column {
+                    Text("Đặt tên ngắn cho dễ chọn, ví dụ: Nhà, Cơ quan, Nhà bà.", fontSize = 15.sp)
+                    TextField(value = ten, onValueChange = { ten = it }, singleLine = true,
+                        placeholder = { Text("Tên điểm") }, modifier = Modifier.padding(top = 8.dp))
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { LoTrinh.luuHayDi(ngu, den, ten); daLuu = true; hoiTen = false }) { Text("Lưu", fontSize = 17.sp) }
+            },
+            dismissButton = { TextButton(onClick = { hoiTen = false }) { Text("Thôi", fontSize = 17.sp) } },
+        )
     }
     if (dangTinh) Text("Đang tính đường…", color = Vang, fontSize = 16.sp, modifier = Modifier.padding(top = 6.dp))
     if (loi != null && !dangTinh) {
@@ -535,7 +610,8 @@ private fun BangLoTrinh(
                 }
             }
         }
-        Text("Thời gian tính khi đường thông thoáng, chưa tính tắc đường.", color = Color(0xFF90A4AE), fontSize = 12.sp)
+        Text("Thời gian tính khi đường thông thoáng, chưa tính tắc đường." +
+            (if (diemDung.isNotEmpty()) " Có điểm dừng nên chỉ có một tuyến." else ""), color = Color(0xFF90A4AE), fontSize = 12.sp)
         Button(
             onClick = diMaps,
             colors = ButtonDefaults.buttonColors(containerColor = Vang),
