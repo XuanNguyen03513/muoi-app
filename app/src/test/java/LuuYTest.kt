@@ -48,12 +48,41 @@ class LuuYTest {
 
     @Test fun sapQuaToc_giamDuoi50RoiTangLai_thiNhacLai() {
         val dc = DongCo(KhoDuLieu(emptyList(), listOf(duong(60))))
-        val ev = chay(dc, 0, 3000) { when { it < 1000 -> 57.0; it < 1600 -> 45.0; else -> 57.0 } }
+        // 57 km/h 1 km, rồi 45 km/h hơn 2 phút rưỡi, rồi lại 57: nhắc lại (cách lần trước trên 3 phút).
+        val ev = chay(dc, 0, 4500) { when { it < 1000 -> 57.0; it < 3000 -> 45.0; else -> 57.0 } }
         assertEquals(2, ev.count { it.second is SuKien.SapQuaToc })
+        // Giảm xuống 45 chỉ chốc lát rồi lại 57: chưa đủ 3 phút, không nhắc lại.
+        val dc3 = DongCo(KhoDuLieu(emptyList(), listOf(duong(60))))
+        val ev3 = chay(dc3, 0, 3000) { when { it < 1000 -> 57.0; it < 1600 -> 45.0; else -> 57.0 } }
+        assertEquals(1, ev3.count { it.second is SuKien.SapQuaToc })
         // Dao động 52–58 thì chỉ nhắc một lần.
         val dc2 = DongCo(KhoDuLieu(emptyList(), listOf(duong(60))))
         val ev2 = chay(dc2, 0, 3000) { if ((it / 200).toInt() % 2 == 0) 57.0 else 52.0 }
         assertEquals(1, ev2.count { it.second is SuKien.SapQuaToc })
+    }
+
+    /** Đi phố dừng-chạy: đường 50, cứ 40 giây tăng lên 47 rồi phanh về 0, trong 12 phút. */
+    @Test fun diPhoDungChay_khongNhacMoiNgaTu() {
+        val dc = DongCo(KhoDuLieu(emptyList(), listOf(duong(50, denM = 8000))))
+        var m = 0.0; var dem = 0
+        for (t in 0 until 720) {
+            val pha = t % 40
+            val v = when { pha < 10 -> 8.0 + pha * 3.9; pha < 25 -> 47.0; pha < 35 -> 47.0 - (pha - 25) * 3.9; else -> 0.0 }
+            dem += dc.xuLy(Diem(lat0 + m / mDo, lon0, v, if (v >= 8) 0.0 else null, t * 1000L, 5.0, 0, 600)).count { it is SuKien.SapQuaToc }
+            m += v / 3.6
+        }
+        println("Tốc độ: đi phố dừng-chạy 12 phút, nhắc sắp quá tốc độ $dem lần")
+        assertTrue("nhắc $dem lần", dem in 1..5)
+    }
+
+    /** Chạy 90 trên đường 80 (đã bị nhắc), rồi 70 km/h, sang đường 50: nhắc ngay, không chờ 30 giây. */
+    @Test fun sangDuongGioiHanThap_nhacNgay() {
+        val k = KhoDuLieu(emptyList(), listOf(duong(80, tuM = 0, denM = 2000), duong(50, tuM = 2000, denM = 5000)))
+        val ev = chay(DongCo(k), 0, 3000) { if (it < 1980) 90.0 else 70.0 }.filter { it.second is SuKien.QuaTocDo }
+        val sau = ev.filter { it.first >= 2000 }
+        assertTrue("có nhắc sau khi sang đường 50", sau.isNotEmpty())
+        assertEquals(50, (sau[0].second as SuKien.QuaTocDo).gioiHan)
+        assertTrue("nhắc ở mét ${sau[0].first}", sau[0].first <= 2120)
     }
 
     @Test fun vuotDu1kmh_nhacSau2Giay() {
@@ -113,6 +142,23 @@ class LuuYTest {
         assertEquals(0, chay(DongCo(k), 0, 2500) { 40.0 }.count { it.second is SuKien.LuuYPhiaTruoc })
         val k2 = khoLuuY(diem("t", "truong", "", 100, 0))                  // đã ở sau lưng
         assertEquals(0, chay(DongCo(k2), 300, 2000) { 40.0 }.count { it.second is SuKien.LuuYPhiaTruoc })
+    }
+
+    /** Đang trên cao tốc (hoặc đường trên cao): trường ở dưới không nhắc. */
+    @Test fun trenCaoToc_khongNhacTruong() {
+        val caoToc = DoanDuong(0, 100, 1, 100, IntArray(61) { ((lat0 + it * 100 / mDo) * 1e5).toInt() }, IntArray(61) { (lon0 * 1e5).toInt() })
+        val k = KhoDuLieu(emptyList(), listOf(caoToc), emptyList(), emptyList(), emptyList(), listOf(diem("t", "truong", "", 3000, 40)))
+        assertEquals(0, chay(DongCo(k), 0, 3500) { 90.0 }.count { it.second is SuKien.LuuYPhiaTruoc })
+    }
+
+    @Test fun tenTruongCho_docChoDung() {
+        fun cau(loai: String, ten: String) = CauNoi().luuY(SuKien.LuuYPhiaTruoc(DiemLuuY("x", loai, ten, 0.0, 0.0, 0), 500))
+        assertEquals("Phía trước khoảng 500 mét có Trường Trung học cơ sở Tân Minh, anh đi chậm.", cau("truong", "Trưòng THCS Tân Minh"))
+        assertEquals("Phía trước khoảng 500 mét có trường Trung học phổ thông Ngô Gia Tự, anh đi chậm.", cau("truong", "THPT Ngô Gia Tự"))
+        assertEquals("Phía trước khoảng 500 mét có trường TH School Hòa Lạc, anh đi chậm.", cau("truong", "TH School Hòa Lạc"))
+        assertEquals("Phía trước khoảng 500 mét có Mầm non Hoa Sen, anh đi chậm.", cau("truong", "MN Hoa Sen"))
+        assertEquals("Phía trước khoảng 500 mét có chợ, đông người, anh đi chậm.", cau("cho", "Siêu thị Thử"))
+        assertEquals("Phía trước khoảng 500 mét có Chợ Vân, đông người, anh đi chậm.", cau("cho", "Chợ Vân"))
     }
 
     @Test fun haiTruongSatNhau_chiNhacMotLan() {
