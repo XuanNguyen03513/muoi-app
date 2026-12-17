@@ -90,6 +90,41 @@ class TimDuongTest {
         assertEquals(listOf("Hồ Gươm"), cach5)
     }
 
+    @Test fun diaChiDayDu_timQuaPhoton_vaLocKetQuaLac() {
+        val chu = "Số 17, ngõ 84, đường Yên Bình, Tổ 15, Yên Nghĩa, Hà Đông, Hà Nội"
+        assertTrue(TimDuong.laDiaChiDayDu(chu))
+        assertTrue(!TimDuong.laDiaChiDayDu("Bệnh viện Bạch Mai"))
+        val (cach, duong, thieu) = TimDuong.cachThuPhoton(chu)
+        assertEquals("đường Yên Bình", duong)
+        assertEquals(listOf("số 17", "ngõ 84"), thieu)
+        assertEquals("đường Yên Bình, Yên Nghĩa", cach[0])
+        assertTrue("đường Yên Bình" in cach)
+
+        val ds = listOf(
+            DiaDiem("Đường song hành cao tốc Hưng Yên - Thái Bình", "Trung Nghĩa", 20.6, 106.2),
+            DiaDiem("Ngõ 66 Đường Yên Bình", "Yên Nghĩa, Hà Nội", 20.945, 105.722),
+            DiaDiem("Đường Yên Bình", "Yên Nghĩa, Hà Nội", 20.9447, 105.7217),
+            DiaDiem("Đường Yên Bình", "Thái Nguyên", 21.6, 105.8),
+        )
+        val loc = TimDuong.locTheoDuong(ds, duong, chu)
+        assertEquals(3, loc.size)
+        assertEquals("Đường Yên Bình", loc[0].ten)
+        assertEquals("Yên Nghĩa, Hà Nội", loc[0].diaChi)
+    }
+
+    /** Thử thật với Photon (bỏ qua nếu máy thử không có mạng). */
+    @Test fun diaChiDayDu_photonThat() {
+        val ds = try {
+            TimDuong.timChinhXacPhoton("Số 17, ngõ 84, đường Yên Bình, Tổ 15, Yên Nghĩa, Hà Đông, Hà Nội", 20.96, 105.74)
+        } catch (e: Exception) { null }
+        Assume.assumeTrue(ds != null)
+        println("Tìm đường: Photon, địa chỉ đầy đủ -> " + ds!!.take(3).joinToString { "${it.ten} (${it.diaChi}) ${it.lat},${it.lon}" })
+        assertTrue(ds.isNotEmpty())
+        assertTrue(ds[0].ten.contains("Yên Bình"))
+        assertTrue(ds[0].lat in 20.9..21.0 && ds[0].lon in 105.6..105.8)
+        assertTrue(ds[0].diaChi.contains("chưa có số 17, ngõ 84"))
+    }
+
     @Test fun docNominatim_ghiChuSoNha() {
         val json = """[{"name":"Đường Yên Bình","display_name":"Đường Yên Bình, Phường Yên Nghĩa, Hà Nội, 13400, Việt Nam",
             "lat":"20.9447027","lon":"105.7216886"}]"""
