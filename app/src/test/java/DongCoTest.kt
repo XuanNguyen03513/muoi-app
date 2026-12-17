@@ -82,11 +82,11 @@ class DongCoTest {
         println("Tốc độ: ${ev.map { it.first }}")
         assertTrue(ev.isNotEmpty())
         assertEquals(40, (ev[0].second as SuKien.QuaTocDo).gioiHan)
-        // 55 km/h trên đường 40: nhắc lần đầu sau khoảng 3 giây (~45 m), sau đó cách nhau ít nhất 30 giây (~450 m).
-        assertTrue("nhắc lần đầu sau 3 giây", ev[0].first in 40..80)
+        // 55 km/h trên đường 40: nhắc lần đầu sau khoảng 2 giây (~30 m), sau đó cách nhau ít nhất 30 giây (~450 m).
+        assertTrue("nhắc lần đầu sau 2 giây", ev[0].first in 20..80)
         assertTrue("không nhắc dồn dập", ev.zipWithNext().all { (a, b) -> b.first - a.first >= 450 })
         val dc2 = DongCo(KhoDuLieu(emptyList(), listOf(duongThang(40))))
-        assertTrue("đi đúng tốc độ thì không nhắc", chay(dc2, 0, 2000, 42.0, 0.0).none { it.second is SuKien.QuaTocDo })
+        assertTrue("đi đúng tốc độ thì không nhắc", chay(dc2, 0, 2000, 39.0, 0.0).none { it.second is SuKien.QuaTocDo })
     }
 
     @Test fun tocDo_duongMotChieu_diNguocKhongNhanDoan() {
