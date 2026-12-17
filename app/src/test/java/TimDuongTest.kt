@@ -68,8 +68,8 @@ class TimDuongTest {
     }
 
     @Test fun diaChiDayDu_boSoNhaVaTo_thuBotDan() {
-        val (cach, so) = TimDuong.cachThuDiaChi("số 84, đường Yên Bình, Yên Nghĩa, Hà Nội")
-        assertEquals("84", so)
+        val (cach, so) = TimDuong.cachThuDiaChi("số 9, đường Yên Bình, Yên Nghĩa, Hà Nội")
+        assertEquals("9", so)
         assertEquals(listOf("đường Yên Bình, Yên Nghĩa, Hà Nội", "đường Yên Bình, Hà Nội", "đường Yên Bình"), cach)
 
         val (cach2, so2) = TimDuong.cachThuDiaChi("Số 12 Hoà Bình, Tổ Hoà Bình, P. Yên Nghĩa, TP. Hà Nội, Việt Nam")
@@ -91,12 +91,12 @@ class TimDuongTest {
     }
 
     @Test fun diaChiDayDu_timQuaPhoton_vaLocKetQuaLac() {
-        val chu = "Số 17, ngõ 84, đường Yên Bình, Tổ 15, Yên Nghĩa, Hà Đông, Hà Nội"
+        val chu = "Số 5, ngõ 12, đường Yên Bình, Tổ 3, Yên Nghĩa, Hà Đông, Hà Nội"
         assertTrue(TimDuong.laDiaChiDayDu(chu))
         assertTrue(!TimDuong.laDiaChiDayDu("Bệnh viện Bạch Mai"))
         val (cach, duong, thieu) = TimDuong.cachThuPhoton(chu)
         assertEquals("đường Yên Bình", duong)
-        assertEquals(listOf("số 17", "ngõ 84"), thieu)
+        assertEquals(listOf("số 5", "ngõ 12"), thieu)
         assertEquals("đường Yên Bình, Yên Nghĩa", cach[0])
         assertTrue("đường Yên Bình" in cach)
 
@@ -115,24 +115,65 @@ class TimDuongTest {
     /** Thử thật với Photon (bỏ qua nếu máy thử không có mạng). */
     @Test fun diaChiDayDu_photonThat() {
         val ds = try {
-            TimDuong.timChinhXacPhoton("Số 17, ngõ 84, đường Yên Bình, Tổ 15, Yên Nghĩa, Hà Đông, Hà Nội", 20.96, 105.74)
+            TimDuong.timChinhXacPhoton("Số 5, ngõ 12, đường Yên Bình, Tổ 3, Yên Nghĩa, Hà Đông, Hà Nội", 20.96, 105.74)
         } catch (e: Exception) { null }
         Assume.assumeTrue(ds != null)
         println("Tìm đường: Photon, địa chỉ đầy đủ -> " + ds!!.take(3).joinToString { "${it.ten} (${it.diaChi}) ${it.lat},${it.lon}" })
         assertTrue(ds.isNotEmpty())
         assertTrue(ds[0].ten.contains("Yên Bình"))
         assertTrue(ds[0].lat in 20.9..21.0 && ds[0].lon in 105.6..105.8)
-        assertTrue(ds[0].diaChi.contains("chưa có số 17, ngõ 84"))
+        assertTrue(ds[0].diaChi.contains("chưa có số 5, ngõ 12"))
+    }
+
+    @Test fun mucTim_thonXa_vaNhaGa() {
+        // Công ty chưa có trên bản đồ -> bậc sau là thôn, rồi xã; không bao giờ chỉ tìm tỉnh.
+        val muc = TimDuong.mucTimPhoton("Công ty may ABC, thôn Mậu Chử, xã Liêm Hà, Tỉnh Ninh Bình")
+        assertEquals(listOf("Công ty may ABC", "thôn Mậu Chử", "xã Liêm Hà"), muc.map { it.chinh })
+        assertEquals(listOf("Công ty may ABC"), muc[1].thieu)
+        assertTrue(muc[1].khopHet && muc[2].khopHet)
+        val thon = listOf(DiaDiem("Thôn Mậu Chử", "Liêm Hà, Tỉnh Ninh Bình", 20.5086, 105.9186),
+            DiaDiem("Chu Mẫu", "Nam Sơn, Bắc Ninh", 21.16, 106.09))
+        assertEquals(listOf("Thôn Mậu Chử"), TimDuong.locTheoDuong(thon, "thôn Mậu Chử", "", khopHet = true).map { it.ten })
+        // Xã: phải đúng tên, không lấy trường học "… thị xã Duy Tiên".
+        val xa = listOf(DiaDiem("Trung tâm Giáo dục thường xuyên thị xã Duy Tiên", "Duy Tiên", 20.64, 105.98))
+        assertEquals(0, TimDuong.locTheoDuong(xa, "phường Duy Tiên", "", khopHet = true).size)
+        // Đường phố: không lấy "Lương Ngọc Quyến" khi tìm "Ngô Quyền"; xếp Hà Đông lên trước Hải Phòng.
+        val nq = listOf(DiaDiem("Đường Ngô Quyền", "An Quang, Hải Phòng", 20.81, 106.53),
+            DiaDiem("Ngõ 3 Đường Lương Ngọc Quyến", "Quang Trung, Thanh Hóa", 20.08, 105.84),
+            DiaDiem("Đường Ngô Quyền", "Hà Đông, Hà Nội", 20.97, 105.76))
+        val loc = TimDuong.locTheoDuong(nq, "đường Ngô Quyền", "số 5 đường Ngô Quyền, phường Quang Trung, Hà Đông, Hà Nội")
+        assertEquals(2, loc.size)
+        assertEquals("Hà Đông, Hà Nội", loc[0].diaChi)
+        // Nhà ga được giữ, đường ray thì bỏ.
+        val json = """{"features":[
+            {"geometry":{"coordinates":[105.0859,21.4873]},"properties":{"name":"Vũ Ẻn","osm_key":"railway","osm_value":"station","city":"Phú Thọ"}},
+            {"geometry":{"coordinates":[105.1,21.5]},"properties":{"name":"Đường sắt Hà Nội - Lào Cai","osm_key":"railway","osm_value":"rail"}}]}"""
+        assertEquals(listOf("Vũ Ẻn"), TimDuong.docDiaDiem(json).map { it.ten })
+    }
+
+    /** Thử thật với Photon cho đường phố, thôn và nhà ga (bỏ qua nếu máy thử không có mạng). */
+    @Test fun nhieuKieuDiaChi_photonThat() {
+        val thu = listOf(
+            "Số 5, đường Ngô Quyền, phường Quang Trung, Hà Đông, Hà Nội" to "Ngô Quyền",
+            "Công ty may ABC, thôn Mậu Chử, xã Liêm Hà, Tỉnh Ninh Bình" to "Mậu Chử",
+            "Ga Vũ Ẻn, xã Hoàng Cương, tỉnh Phú Thọ" to "Vũ Ẻn",
+        )
+        for ((chu, can) in thu) {
+            val ds = try { TimDuong.timChinhXacPhoton(chu, 20.96, 105.74) } catch (e: Exception) { null }
+            Assume.assumeTrue(ds != null)
+            println("Tìm đường: Photon '$chu' -> " + ds!!.take(2).joinToString { "${it.ten} (${it.diaChi}) ${it.lat},${it.lon}" })
+            assertTrue("$chu -> ${ds.firstOrNull()?.ten}", ds.isNotEmpty() && ds[0].ten.contains(can))
+        }
     }
 
     @Test fun docNominatim_ghiChuSoNha() {
         val json = """[{"name":"Đường Yên Bình","display_name":"Đường Yên Bình, Phường Yên Nghĩa, Hà Nội, 13400, Việt Nam",
             "lat":"20.9447027","lon":"105.7216886"}]"""
-        val ds = TimDuong.docNominatim(json, "84")
+        val ds = TimDuong.docNominatim(json, "9")
         assertEquals(1, ds.size)
         assertEquals("Đường Yên Bình", ds[0].ten)
         assertTrue(ds[0].diaChi.endsWith("Phường Yên Nghĩa, Hà Nội"))
-        assertTrue(ds[0].diaChi.contains("chưa có số 84"))
+        assertTrue(ds[0].diaChi.contains("chưa có số 9"))
         assertEquals(20.9447027, ds[0].lat, 1e-7)
     }
 
@@ -189,7 +230,7 @@ class TimDuongTest {
         println("Tìm đường: tìm thấy '${den.ten}' – ${den.diaChi} (${den.lat}, ${den.lon})")
         val cacTuyen = try { TimDuong.timTuyen(21.0455, 105.7835, den.lat, den.lon) } catch (e: Exception) { null }
         Assume.assumeTrue(cacTuyen != null && cacTuyen.isNotEmpty())
-        val diaChi = try { TimDuong.timChinhXac("số 84, đường Yên Bình, Yên Nghĩa, Hà Nội", 21.03, 105.78) } catch (e: Exception) { null }
+        val diaChi = try { TimDuong.timChinhXac("số 9, đường Yên Bình, Yên Nghĩa, Hà Nội", 21.03, 105.78) } catch (e: Exception) { null }
         println("Tìm đường: địa chỉ đầy đủ -> " + diaChi?.joinToString { "${it.ten} (${it.diaChi})" })
         val kho = KhoDuLieu(DocDuLieu.camera(tep!!.readText()), emptyList())
         for ((i, t) in cacTuyen!!.withIndex()) {
