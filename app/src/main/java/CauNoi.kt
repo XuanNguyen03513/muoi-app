@@ -193,20 +193,19 @@ class CauNoi(private val ngauNhien: java.util.Random = java.util.Random()) {
     fun luuY(s: SuKien.LuuYPhiaTruoc): String {
         val m = s.khoangCachM
         val xa = if (m >= 950) "khoảng ${Math.round(m / 1000.0)} ki lô mét" else "khoảng ${maxOf(100, (m + 50) / 100 * 100)} mét"
-        val t = s.diem.ten
+        val t = docTat(s.diem.ten.trim())
         return if (s.diem.loai == "truong") {
             val ten = when {
                 t.isEmpty() -> "trường học"
-                Regex("(?iu)^(trường|mầm non|nhà trẻ)").containsMatchIn(t) -> t
+                // Bản đồ có chỗ gõ sai dấu ("Trưòng"): sửa lại cho máy đọc đúng.
+                Regex("(?iu)^tr[uư][oòóờ]ng\\s").containsMatchIn(t) -> t.replaceFirst(Regex("(?iu)^tr[uư][oòóờ]ng"), "Trường")
+                Regex("(?iu)^(mầm non|nhà trẻ|lớp)").containsMatchIn(t) -> t
                 else -> "trường $t"
             }
             "Phía trước $xa có $ten, anh đi chậm."
         } else {
-            val ten = when {
-                t.isEmpty() -> "chợ"
-                Regex("(?iu)^chợ").containsMatchIn(t) -> t
-                else -> "chợ $t"
-            }
+            // Bản đồ có ghi cả siêu thị là "chợ": chỉ đọc tên khi tên bắt đầu bằng "Chợ".
+            val ten = if (Regex("(?iu)^chợ\\s").containsMatchIn(t)) t else "chợ"
             "Phía trước $xa có $ten, đông người, anh đi chậm."
         }
     }
@@ -232,6 +231,15 @@ class CauNoi(private val ngauNhien: java.util.Random = java.util.Random()) {
             }
             "Anh ơi, $ten cấm ô tô$gio. Anh tìm chỗ quay ra nhé."
         }
+    }
+
+    /** Viết tắt thường gặp trong tên trường, đọc thành chữ đầy đủ. */
+    private fun docTat(t: String): String {
+        var s = t
+        for ((tat, du) in listOf("THCS" to "Trung học cơ sở", "THPT" to "Trung học phổ thông", "PTTH" to "Phổ thông trung học",
+                "PTCS" to "Phổ thông cơ sở", "GDTX" to "Giáo dục thường xuyên", "MN" to "Mầm non", "DL" to "dân lập"))
+            s = s.replace(Regex("(?<![\\p{L}\\d])" + tat + "(?![\\p{L}\\d])"), du)
+        return s
     }
 
     /** 570 phút -> "9 giờ 30"; 540 -> "9 giờ"; 1440 -> "hết ngày". */
