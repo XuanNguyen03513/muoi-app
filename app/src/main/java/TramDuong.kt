@@ -83,6 +83,11 @@ object TramTrenDuong {
     /** Trạm cách tuyến không quá 250 m (cây xăng, trạm sạc) hoặc 150 m (trạm dừng nghỉ), xếp theo thứ tự gặp. */
     fun tramTrenTuyen(t: Tuyen, kho: KhoDuLieu): List<TramTrenTuyen> {
         if (kho.tram.isEmpty()) return emptyList()
+        // Trên cao tốc, cây xăng ở đường bên dưới / đường gom thì xe không vào được:
+        // chỉ tính trạm dừng nghỉ và cây xăng, trạm sạc nằm trong trạm dừng nghỉ (cách dưới 500 m).
+        val dungNghi = kho.tram.filter { it.loai == "dung_nghi" }
+        fun trongDungNghi(c: Tram) = c.loai == "dung_nghi" ||
+            dungNghi.any { HinhHoc.khoangCach(c.lat, c.lon, it.lat, it.lon) < 500 }
         val tot = HashMap<String, Pair<Double, Double>>()
         val theoId = HashMap<String, Tram>()
         var cong = 0.0
@@ -98,6 +103,10 @@ object TramTrenDuong {
                 val (cach, _) = HinhHoc.toiDoan(c.lat, c.lon, aLa, aLo, bLa, bLo)
                 if (cach > (if (c.loai == "dung_nghi") 150.0 else 250.0)) continue
                 val doc = cong + minOf(dai, HinhHoc.khoangCach(aLa, aLo, c.lat, c.lon))
+                if (!trongDungNghi(c)) {
+                    val f = if (dai > 0) (doc - cong) / dai else 0.0
+                    if (laCaoToc(kho, aLa + (bLa - aLa) * f, aLo + (bLo - aLo) * f)) continue
+                }
                 val cu = tot[c.id]
                 if (cu == null || cach < cu.first) { tot[c.id] = cach to doc; theoId[c.id] = c }
             }
@@ -106,6 +115,17 @@ object TramTrenDuong {
         return tot.map { (id, v) -> TramTrenTuyen(theoId.getValue(id), v.second) }.sortedBy { it.cachDauM }
     }
 
+    /** Điểm trên tuyến có nằm trên làn chính đường cao tốc không (theo gói tốc độ; không có gói thì coi là không). */
+    fun laCaoToc(kho: KhoDuLieu, la: Double, lo: Double): Boolean {
+        var gan = 20.0; var caoToc = false
+        for (d in kho.doanGan(la, lo)) {
+            for (i in 1 until d.lat.size) {
+                val m = HinhHoc.toiDoan(la, lo, d.lat[i - 1] / 1e5, d.lon[i - 1] / 1e5, d.lat[i] / 1e5, d.lon[i] / 1e5).first
+                if (m < gan) { gan = m; caoToc = d.loaiDuong == 0 && !d.laNhanh }
+            }
+        }
+        return caoToc
+    }
     /** Đoạn cấm ô tô mà tuyến đi qua (thường là cấm theo giờ, vì máy tính đường đã tránh đoạn cấm cả ngày). */
     fun doanCamOToTrenTuyen(t: Tuyen, kho: KhoDuLieu): List<DoanCam> {
         if (kho.doanCam.isEmpty()) return emptyList()
