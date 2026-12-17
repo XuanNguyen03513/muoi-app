@@ -179,6 +179,37 @@ class CauNoi(private val ngauNhien: java.util.Random = java.util.Random()) {
         return ra
     }
 
+    /** Nhắc sớm: "Anh yêu, nhẹ chân ga, sắp quá tốc độ cho phép 60 ki lô mét trên giờ." */
+    fun sapQuaToc(s: SuKien.SapQuaToc): String {
+        val cau = "sắp quá tốc độ cho phép ${s.gioiHan} ki lô mét trên giờ" + (if (s.laUocTinh) ", theo luật chung." else ".")
+        // Có khách hoặc chế độ nghiêm túc: nói gọn, không đùa.
+        return if (coKhach || cheDo == CheDo.NGHIEM_TUC) cau.replaceFirstChar { it.uppercase() } else "Anh yêu, nhẹ chân ga, $cau"
+    }
+
+    fun vaoKhuDanCu(s: SuKien.VaoKhuDanCu): String =
+        "Vào khu đông dân cư, giới hạn ${s.gioiHan}" + (if (s.laUocTinh) ", theo luật chung." else ".")
+
+    /** "Phía trước khoảng 500 mét có trường Tiểu học X, anh đi chậm." */
+    fun luuY(s: SuKien.LuuYPhiaTruoc): String {
+        val m = s.khoangCachM
+        val xa = if (m >= 950) "khoảng ${Math.round(m / 1000.0)} ki lô mét" else "khoảng ${maxOf(100, (m + 50) / 100 * 100)} mét"
+        val t = s.diem.ten
+        return if (s.diem.loai == "truong") {
+            val ten = when {
+                t.isEmpty() -> "trường học"
+                Regex("(?iu)^(trường|mầm non|nhà trẻ)").containsMatchIn(t) -> t
+                else -> "trường $t"
+            }
+            "Phía trước $xa có $ten, anh đi chậm."
+        } else {
+            val ten = when {
+                t.isEmpty() -> "chợ"
+                Regex("(?iu)^chợ").containsMatchIn(t) -> t
+                else -> "chợ $t"
+            }
+            "Phía trước $xa có $ten, đông người, anh đi chậm."
+        }
+    }
     /**
      * Vào đoạn cấm: "Bắt đầu đoạn cấm vượt, dài khoảng 2 ki lô mét." /
      * "Anh ơi, đây là đường cấm ô tô, cấm đến 9 giờ. Anh tìm chỗ quay ra nhé."

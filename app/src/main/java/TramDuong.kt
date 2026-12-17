@@ -224,3 +224,63 @@ object MoTaGio {
         return " (" + ds.joinToString(", ") + ngay + ")"
     }
 }
+
+/** Trường học (loai = "truong") hoặc chợ ("cho"). r = bán kính khu đất, mét. */
+class DiemLuuY(val id: String, val loai: String, val ten: String, val lat: Double, val lon: Double, val r: Int) {
+    /** Giờ cần nhắc: trường thứ Hai–thứ Bảy 6:00–18:00; chợ hằng ngày 5:00–19:00. Không biết giờ thì vẫn nhắc. */
+    fun dangDong(thu: Int?, phut: Int?): Boolean {
+        if (thu == null || phut == null) return true
+        return if (loai == "truong") thu <= 5 && phut in 360 until 1080 else phut in 300 until 1140
+    }
+}
+
+object DocLuuY {
+    fun doc(chu: String): List<DiemLuuY> {
+        val ds = JSONObject(chu).optJSONArray("luu_y") ?: return emptyList()
+        return (0 until ds.length()).mapNotNull { i ->
+            val o = ds.getJSONObject(i)
+            val loai = o.optString("loai")
+            if (loai != "truong" && loai != "cho") null
+            else DiemLuuY(o.getString("id"), loai, o.optString("ten"), o.getDouble("lat"), o.getDouble("lon"), o.optInt("r", 0))
+        }
+    }
+}
+
+/**
+ * Nhắc trường học, chợ phía trước: 500 m (xe dưới 60 km/h) hoặc 1 km (từ 60 km/h).
+ * Chỉ nhắc chỗ nằm trong hành lang phía trước đầu xe (lệch ngang không quá 50 m cộng bán kính khu đất, tối đa 150 m),
+ * khoảng cách phải đang giảm 2 lần liên tiếp. Mỗi chỗ nhắc một lần; trong 300 m quanh chỗ vừa nhắc không nhắc chỗ cùng loại nữa.
+ * Xe ra xa hơn 1,5 km thì quên, lần sau quay lại vẫn được nhắc.
+ */
+class NhacLuuY(private val kho: KhoDuLieu) {
+    private val daNhac = HashMap<String, DiemLuuY>()
+    private var truoc = HashMap<String, Double>()
+    private var giam = HashMap<String, Int>()
+
+    fun xuLy(d: Diem, coHuong: Boolean): SuKien.LuuYPhiaTruoc? {
+        daNhac.values.removeAll { HinhHoc.khoangCach(d.lat, d.lon, it.lat, it.lon) > 1500 }
+        val hg = d.huong
+        if (!coHuong || hg == null) { truoc.clear(); giam.clear(); return null }
+        val tam = if ((d.tocDoKmh ?: 0.0) >= 60) 1000.0 else 500.0
+        val moiTruoc = HashMap<String, Double>(); val moiGiam = HashMap<String, Int>()
+        var tot: Pair<DiemLuuY, Double>? = null
+        for (p in kho.luuYGan(d.lat, d.lon)) {
+            val m = HinhHoc.khoangCach(d.lat, d.lon, p.lat, p.lon)
+            if (m > tam + 200) continue
+            moiTruoc[p.id] = m
+            val g = if ((truoc[p.id] ?: Double.MAX_VALUE) > m + 1) (giam[p.id] ?: 0) + 1 else 0
+            moiGiam[p.id] = g
+            if (p.id in daNhac || m > tam || g < 2 || !p.dangDong(d.thu, d.phut)) continue
+            val lech = HinhHoc.lech(hg, HinhHoc.huong(d.lat, d.lon, p.lat, p.lon))
+            if (lech > 60) continue
+            val ngang = m * Math.sin(Math.toRadians(lech))
+            if (ngang > 50 + minOf(p.r, 150)) continue
+            if (daNhac.values.any { it.loai == p.loai && HinhHoc.khoangCach(it.lat, it.lon, p.lat, p.lon) < 300 }) { daNhac[p.id] = p; continue }
+            if (tot == null || m < tot.second) tot = p to m
+        }
+        truoc = moiTruoc; giam = moiGiam
+        val (p, m) = tot ?: return null
+        daNhac[p.id] = p
+        return SuKien.LuuYPhiaTruoc(p, m.toInt())
+    }
+}

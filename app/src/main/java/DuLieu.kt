@@ -44,12 +44,14 @@ class KhoDuLieu(
     val bienCam: List<DiemCam> = emptyList(),
     val tram: List<Tram> = emptyList(),
     val doanCam: List<DoanCam> = emptyList(),
+    val luuY: List<DiemLuuY> = emptyList(),
 ) {
     private val oCamera = HashMap<Long, MutableList<Camera>>()
     private val oDoan = HashMap<Long, MutableList<DoanDuong>>()
     private val oBienCam = HashMap<Long, MutableList<DiemCam>>()
     private val oTram = HashMap<Long, MutableList<Tram>>()
     private val oDoanCam = HashMap<Long, MutableList<DoanCam>>()
+    private val oLuuY = HashMap<Long, MutableList<DiemLuuY>>()
 
     init {
         for (c in cameras) oCamera.getOrPut(khoa(c.lat, c.lon)) { ArrayList(2) }.add(c)
@@ -71,6 +73,7 @@ class KhoDuLieu(
             for (k in daGan) oBienCam.getOrPut(k) { ArrayList(2) }.add(b)
         }
         for (t in tram) oTram.getOrPut(khoa(t.lat, t.lon)) { ArrayList(2) }.add(t)
+        for (p in luuY) oLuuY.getOrPut(khoa(p.lat, p.lon)) { ArrayList(2) }.add(p)
         for (c in doanCam) {
             val daGan = HashSet<Long>()
             for (i in c.la.indices) {
@@ -89,6 +92,7 @@ class KhoDuLieu(
     fun doanGan(lat: Double, lon: Double): List<DoanDuong> = lanCan(oDoan, lat, lon).distinct()
     fun bienCamGan(lat: Double, lon: Double): List<DiemCam> = lanCan(oBienCam, lat, lon).distinct()
     fun tramGan(lat: Double, lon: Double): List<Tram> = lanCan(oTram, lat, lon)
+    fun luuYGan(lat: Double, lon: Double): List<DiemLuuY> = lanCan(oLuuY, lat, lon)
     fun doanCamGan(lat: Double, lon: Double): List<DoanCam> = lanCan(oDoanCam, lat, lon).distinct()
 
     private fun <T> lanCan(bang: Map<Long, List<T>>, lat: Double, lon: Double): List<T> {
@@ -102,7 +106,7 @@ class KhoDuLieu(
 
     companion object {
         fun gop(cac: List<KhoDuLieu>) = KhoDuLieu(cac.flatMap { it.cameras }, cac.flatMap { it.doan }, cac.flatMap { it.bienCam },
-            cac.flatMap { it.tram }, cac.flatMap { it.doanCam })
+            cac.flatMap { it.tram }, cac.flatMap { it.doanCam }, cac.flatMap { it.luuY })
     }
 }
 
@@ -237,13 +241,13 @@ class TaiDuLieu(private val thuMuc: File) {
             val bc = File(tm, "bien_cam.json").takeIf { it.exists() }?.let {
                 try { DocBienCam.doc(it.readText()) } catch (e: Exception) { emptyList() }
             }.orEmpty()
-            val tr = File(tm, "tram.json").takeIf { it.exists() }?.let {
-                try { DocTramDuong.tram(it.readText()) } catch (e: Exception) { emptyList() }
-            }.orEmpty()
+            val chuTram = File(tm, "tram.json").takeIf { it.exists() }?.let { try { it.readText() } catch (e: Exception) { null } }
+            val tr = chuTram?.let { try { DocTramDuong.tram(it) } catch (e: Exception) { emptyList() } }.orEmpty()
+            val ly = chuTram?.let { try { DocLuuY.doc(it) } catch (e: Exception) { emptyList() } }.orEmpty()
             val dc = File(tm, "doan_cam.json").takeIf { it.exists() }?.let {
                 try { DocTramDuong.doanCam(it.readText()) } catch (e: Exception) { emptyList() }
             }.orEmpty()
-            KhoDuLieu(cam, td, bc, tr, dc)
+            KhoDuLieu(cam, td, bc, tr, dc, ly)
         }
         return KhoDuLieu.gop(cac)
     }

@@ -19,6 +19,12 @@ sealed class SuKien {
     class CameraPhiaTruoc(val camera: Camera, val khoangCachM: Int, val buoc: Int) : SuKien()
     class QuaTocDo(val gioiHan: Int, val tocDo: Int, val laUocTinh: Boolean, val gap: Boolean) : SuKien()
     /** Sắp tới ngã tư có biển cấm đang áp dụng và/hoặc làn chỉ để rẽ. denPhut: giờ hết cấm (phút trong ngày) nếu biển theo giờ. */
+    /** Tốc độ đã sát giới hạn (từ giới hạn trừ 5 km/h). */
+    class SapQuaToc(val gioiHan: Int, val laUocTinh: Boolean) : SuKien()
+    /** Vừa vào khu đông dân cư (đoán). */
+    class VaoKhuDanCu(val gioiHan: Int, val laUocTinh: Boolean) : SuKien()
+    /** Trường học / chợ phía trước. */
+    class LuuYPhiaTruoc(val diem: DiemLuuY, val khoangCachM: Int) : SuKien()
     /** Xe vừa vào đoạn cấm vượt / đường cấm ô tô. conLaiM: còn bao nhiêu mét tới hết đoạn. */
     class VaoDoanCam(val doan: DoanCam, val conLaiM: Int, val denPhut: Int?) : SuKien()
     class NgaTuPhiaTruoc(val diem: DiemCam, val khoangCachM: Int, val cam: List<LuatCam>, val lan: List<String>?, val denPhut: Int?) : SuKien()
@@ -41,8 +47,10 @@ class TinhHinh(
  * (lệch dưới 35°) và khoảng cách đang giảm. Mỗi camera báo tối đa 3 lần: xa, gần, đã qua.
  * Đi xa hơn 1,5 km thì quên camera đó, để lần sau quay lại vẫn được báo.
  *
- * Tốc độ: tìm đoạn đường gần nhất (trong 25 m) có hướng trùng hướng xe. Vượt giới hạn quá 5 km/h
- * liên tục 3 giây thì nhắc; còn vượt thì 30 giây nhắc lại. Vượt quá 20 km/h là nhắc gấp.
+ * Tốc độ: tìm đoạn đường gần nhất (trong 25 m) có hướng trùng hướng xe.
+ * Tới sát giới hạn (từ giới hạn trừ 5 km/h) liên tục 2 giây thì nhắc sớm một lần ("Anh yêu, nhẹ chân ga, sắp quá tốc độ cho phép 60 ki lô mét trên giờ");
+ * phải giảm xuống dưới giới hạn trừ 10 km/h, hoặc sang đường có giới hạn khác, mới nhắc sớm lại.
+ * Vượt giới hạn liên tục 2 giây thì nhắc; còn vượt thì 30 giây nhắc lại. Vượt quá 20 km/h là nhắc gấp.
  */
 class DongCo(private val kho: KhoDuLieu) {
     private class TheoDoi(var buocDaBao: Int = 0, var ganNhatM: Double = Double.MAX_VALUE, var daBaoQua: Boolean = false)
@@ -54,6 +62,11 @@ class DongCo(private val kho: KhoDuLieu) {
     private var lucBatDauVuot: Long? = null
     private var lucNhacTocDo: Long? = null
     private var lanDoanKhac = 0
+    private var lucBatDauSat: Long? = null
+    private var daNhacSapToi: Int? = null          // giới hạn đã nhắc "sắp tới"
+    private var quangNgoaiKdcM = 0.0               // quãng vừa đi ngoài khu đông dân cư
+    private var diemTruoc: Diem? = null
+    private val luuY = NhacLuuY(kho)
 
     var tinhHinh = TinhHinh(null, false, null, null); private set
 
@@ -72,9 +85,19 @@ class DongCo(private val kho: KhoDuLieu) {
         val doan = doanHienTai
         if (doan != null && d.tocDoKmh != null) {
             val vuot = tocDo - doan.gioiHan
-            if (vuot > 5) {
+            // Nhắc sớm khi tới sát giới hạn.
+            if (daNhacSapToi != null && (daNhacSapToi != doan.gioiHan || vuot < -10)) daNhacSapToi = null
+            if (vuot >= -5 && vuot <= 0.5) {
+                val bd = lucBatDauSat ?: d.lucMs.also { lucBatDauSat = it }
+                if (d.lucMs - bd >= 2000 && daNhacSapToi == null) {
+                    ra.add(SuKien.SapQuaToc(doan.gioiHan, doan.laUocTinh))
+                    daNhacSapToi = doan.gioiHan
+                }
+            } else lucBatDauSat = null
+            if (vuot > 0.5) {
+                daNhacSapToi = doan.gioiHan        // đã vượt thì không cần nhắc "sắp tới" nữa
                 val batDau = lucBatDauVuot ?: d.lucMs.also { lucBatDauVuot = it }
-                val du3Giay = d.lucMs - batDau >= 3000
+                val du3Giay = d.lucMs - batDau >= 2000
                 val gap = vuot > 20
                 val choNhacLai = if (gap) 15_000 else 30_000
                 if (du3Giay && d.lucMs - (lucNhacTocDo ?: Long.MIN_VALUE / 2) >= choNhacLai) {
@@ -135,6 +158,17 @@ class DongCo(private val kho: KhoDuLieu) {
         val nt = ngaTu.dangToi?.let { (diem, m) ->
             MoTaNgaTu.ngan(diem, diem.cam.filter { it.apDung(d.thu, d.phut) }) + " · " + m + " m"
         }
+
+        // ---- Vào khu đông dân cư (đoán theo mật độ đường): nhắc khi đã đi ngoài khu ít nhất 2 km ----
+        diemTruoc?.let { p -> if (doan == null || doan.co and 2 == 0) quangNgoaiKdcM += HinhHoc.khoangCach(p.lat, p.lon, d.lat, d.lon) }
+        diemTruoc = d
+        if (doan != null && doan.co and 2 != 0 && doan.loaiDuong != 0) {
+            if (quangNgoaiKdcM >= 2000) ra.add(SuKien.VaoKhuDanCu(doan.gioiHan, doan.laUocTinh))
+            quangNgoaiKdcM = 0.0
+        }
+
+        // ---- Trường học, chợ phía trước ----
+        luuY.xuLy(d, coHuong)?.let { ra.add(it) }
 
         val dc = doanCam.dangTrong?.let { (dc, con) ->
             (if (dc.loai == "cam_vuot") "Đoạn cấm vượt" else "Đường cấm ô tô") + " · còn " +
