@@ -9,7 +9,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 /** Một điểm tìm được (điểm đến). */
-class DiaDiem(val ten: String, val diaChi: String, val lat: Double, val lon: Double)
+data class DiaDiem(val ten: String, val diaChi: String, val lat: Double, val lon: Double)
 
 /** Một camera nằm trên tuyến, kèm quãng đường tính từ đầu tuyến tới nó. */
 class CameraTrenTuyen(val camera: Camera, val cachDauM: Double)
@@ -54,22 +54,108 @@ object TimDuong {
      * Bản đồ mở ở Việt Nam hầu như chưa có số nhà, nên bỏ số nhà, tổ dân phố đi rồi tìm đường/ngõ;
      * không thấy thì thử bớt dần các phần của địa chỉ.
      */
+    /** Lúc Nominatim không kết nối được (một số nhà mạng ở Việt Nam chặn): 10 phút sau mới thử lại. */
+    @Volatile private var lucNominatimLoi = 0L
+
     fun timChinhXac(chu: String, ganLat: Double?, ganLon: Double?): List<DiaDiem> {
         val (cach, soNha) = cachThuDiaChi(chu)
-        for (q in cach) {
-            val cho = 1100 - (System.currentTimeMillis() - lucGoiNominatim)
-            if (cho > 0) Thread.sleep(cho)
-            var url = "https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=vn&limit=6" +
-                "&accept-language=vi&q=" + URLEncoder.encode(q, "UTF-8")
-            if (ganLat != null && ganLon != null) {
-                // Ưu tiên (không bắt buộc) kết quả gần xe trong vòng khoảng 50 km.
-                url += "&viewbox=${ganLon - 0.5},${ganLat + 0.5},${ganLon + 0.5},${ganLat - 0.5}"
+        if (System.currentTimeMillis() - lucNominatimLoi > 10 * 60_000L) {
+            try {
+                for (q in cach) {
+                    val cho = 1100 - (System.currentTimeMillis() - lucGoiNominatim)
+                    if (cho > 0) Thread.sleep(cho)
+                    var url = "https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=vn&limit=6" +
+                        "&accept-language=vi&q=" + URLEncoder.encode(q, "UTF-8")
+                    if (ganLat != null && ganLon != null) {
+                        // Ưu tiên (không bắt buộc) kết quả gần xe trong vòng khoảng 50 km.
+                        url += "&viewbox=${ganLon - 0.5},${ganLat + 0.5},${ganLon + 0.5},${ganLat - 0.5}"
+                    }
+                    lucGoiNominatim = System.currentTimeMillis()
+                    val ds = docNominatim(tai(url), soNha)
+                    if (ds.isNotEmpty()) return ds
+                }
+            } catch (e: Exception) {
+                lucNominatimLoi = System.currentTimeMillis()
             }
-            lucGoiNominatim = System.currentTimeMillis()
-            val ds = docNominatim(tai(url), soNha)
-            if (ds.isNotEmpty()) return ds
         }
+        // Nominatim không có kết quả hoặc bị chặn: tìm bằng Photon theo các cách viết rút gọn.
+        return timChinhXacPhoton(chu, ganLat, ganLon)
+    }
+
+    /**
+     * Tìm địa chỉ đầy đủ bằng Photon: Photon không hiểu số nhà, tổ, ngõ, tên quận cũ, nên chỉ đưa tên đường
+     * kèm từng phần còn lại (phường/xã, quận, thành phố). Chỉ giữ kết quả có đúng tên đường đã gõ,
+     * để không ra "cao tốc Hưng Yên" khi gõ "đường Yên Bình".
+     */
+    fun timChinhXacPhoton(chu: String, ganLat: Double?, ganLon: Double?): List<DiaDiem> {
+        val (cach, duong, thieu) = cachThuPhoton(chu)
+        if (cach.isEmpty()) return emptyList()
+        val loi = ArrayList<Exception>()
+        for (q in cach) {
+            val ds = try { timDiaDiem(q, ganLat, ganLon) } catch (e: Exception) { loi.add(e); continue }
+            val hop = locTheoDuong(ds, duong, chu)
+            if (hop.isNotEmpty()) return hop.map { d ->
+                val coNgo = thieu.firstOrNull { it.startsWith("ngõ") || it.startsWith("ngách") }
+                val conThieu = thieu.filterNot { it == coNgo && boDau(d.ten).contains(boDau(it)) }
+                if (conThieu.isEmpty()) d
+                else d.copy(diaChi = "Bản đồ chưa có ${conThieu.joinToString(", ")}, Muối dẫn tới đường này · ${d.diaChi}")
+            }
+        }
+        if (loi.size == cach.size) throw loi.first()
         return emptyList()
+    }
+
+    /** Bỏ dấu, chữ thường: "Đường Yên Bình" -> "duong yen binh". */
+    fun boDau(chu: String): String =
+        java.text.Normalizer.normalize(chu.replace('đ', 'd').replace('Đ', 'D'), java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{Mn}+"), "").lowercase().replace(Regex("\\s+"), " ").trim()
+
+    /** Tên đường bỏ chữ "đường", "phố": "đường Yên Bình" -> "yen binh". */
+    fun loiTenDuong(chu: String): String =
+        boDau(chu).replace(Regex("^(duong|pho|d\\.|dg)\\s+"), "").trim()
+
+    /**
+     * Các cách viết để hỏi Photon, tên đường chính, và những phần bản đồ có thể chưa có (số nhà, ngõ).
+     * "Số 17, ngõ 84, đường Yên Bình, Tổ 15, Yên Nghĩa, Hà Đông, Hà Nội" ->
+     *   ["đường Yên Bình, Yên Nghĩa", "đường Yên Bình, Hà Đông", "đường Yên Bình, Hà Nội", "đường Yên Bình", ...], "đường Yên Bình", ["số 17", "ngõ 84"]
+     */
+    fun cachThuPhoton(chu: String): Triple<List<String>, String, List<String>> {
+        val (cach, soNha) = cachThuDiaChi(chu)
+        if (cach.isEmpty()) return Triple(emptyList(), "", emptyList())
+        var phan = cach[0].split(", ").map { it.trim() }.filter { it.isNotEmpty() }
+        val thieu = ArrayList<String>()
+        if (soNha != null) thieu.add("số $soNha")
+        val ngo = Regex("(?iu)^((?:ngõ|ngách|hẻm|kiệt)\\s+[\\d/]+[a-z]?)(?:\\s+(.+))?$").find(phan[0])
+        if (ngo != null) {
+            thieu.add(ngo.groupValues[1].lowercase())
+            val sau = ngo.groupValues[2].trim()
+            phan = if (sau.isEmpty()) phan.drop(1) else listOf(sau) + phan.drop(1)
+        }
+        if (phan.isEmpty()) return Triple(emptyList(), "", thieu)
+        val duong = phan[0]
+        val ra = LinkedHashSet<String>()
+        for (p in phan.drop(1)) ra.add("$duong, $p")
+        ra.add(duong)
+        return Triple(ra.toList(), duong, thieu)
+    }
+
+    /** Chỉ giữ kết quả có tên đường đã gõ; kết quả cùng phường/quận/thành phố đã gõ thì xếp trước. */
+    fun locTheoDuong(ds: List<DiaDiem>, duong: String, chuGoc: String): List<DiaDiem> {
+        val loi = loiTenDuong(duong)
+        if (loi.length < 3) return ds
+        val goc = boDau(chuGoc)
+        return ds.filter { boDau(it.ten).contains(loi) }
+            .sortedByDescending { d ->
+                val diem = d.diaChi.split(",").map { boDau(it) }.filter { it.length >= 3 }.count { goc.contains(it) }
+                diem * 10 + (if (loiTenDuong(d.ten) == loi) 1 else 0)
+            }
+    }
+
+    /** Chữ gõ vào trông như địa chỉ đầy đủ (có dấu phẩy, có số nhà/ngõ/đường...): tự tìm đúng địa chỉ luôn. */
+    fun laDiaChiDayDu(chu: String): Boolean {
+        val t = chu.trim()
+        if (!t.contains(',')) return false
+        return Regex("(?iu)(^\\s*(số|sn|nhà)?\\s*\\d)|(ngõ|ngách|hẻm|kiệt|đường|phố|phường|xã|quận|huyện|thị trấn|tổ)").containsMatchIn(t)
     }
 
     /** Các cách viết địa chỉ để thử lần lượt, và số nhà đã bỏ ra (nếu có). */

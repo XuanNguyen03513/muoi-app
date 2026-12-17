@@ -361,12 +361,20 @@ private fun O_TimDiemDen(modifier: Modifier, timBangMaps: (String) -> Unit) {
     LaunchedEffect(chu) {
         chinhXac = emptyList(); loiChinhXac = null
         if (!moDanhSach || chu.trim().length < 3) { ketQua = emptyList(); loiTim = null; return@LaunchedEffect }
-        delay(700)
+        val dayDu = TimDuong.laDiaChiDayDu(chu)
+        delay(if (dayDu) 1200 else 700)
         dangTim = true
         val vt = TrangThai.viTri.value
         try {
-            ketQua = withContext(Dispatchers.IO) { TimDuong.timDiaDiem(chu, vt?.latitude, vt?.longitude) }
+            val ds = withContext(Dispatchers.IO) { TimDuong.timDiaDiem(chu, vt?.latitude, vt?.longitude) }
+            // Địa chỉ đầy đủ: bỏ các gợi ý không có tên đường đã gõ, rồi tự tìm đúng địa chỉ luôn.
+            ketQua = if (dayDu) {
+                val duong = TimDuong.cachThuPhoton(chu).second
+                if (duong.isEmpty()) ds else TimDuong.locTheoDuong(ds, duong, chu)
+            } else ds
             loiTim = null
+            if (dayDu) lanTim++
+
         } catch (e: Exception) {
             ketQua = emptyList()
             loiTim = "Chưa tìm được (cần có mạng)."
