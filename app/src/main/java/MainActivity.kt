@@ -631,8 +631,8 @@ private fun BangLoTrinh(
                                 (if (dsPlx.size > 8) "…" else ""),
                             color = Color(0xFF90CAF9), fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                         )
-                        for (dc in t.doanCamOTo.take(3)) Text(
-                            "⚠ Qua đường cấm ô tô " + (if (dc.gio != null) "theo giờ" else "") +
+                        for (dc in t.doanCamOTo.filter { it.gio != null }.take(3)) Text(
+                            "⚠ Qua đường cấm ô tô theo giờ" +
                                 (if (dc.ten.isNotEmpty()) ": " + dc.ten else "") + MoTaGio.ngan(dc.gio),
                             color = Color(0xFFFF8A65), fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
                         )
