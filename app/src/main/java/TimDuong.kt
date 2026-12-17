@@ -96,8 +96,13 @@ object TimDuong {
             for (q in muc.cach) {
                 if (soLanHoi >= 10) break
                 soLanHoi++
-                val ds = try { timDiaDiem(q, ganLat, ganLon) } catch (e: Exception) { loiMang = e; soLanLoi++; continue }
+                val ds = try { timDiaDiem(q, ganLat, ganLon) } catch (e: Exception) {
+                    // Máy chủ miễn phí có lúc từ chối khi hỏi dồn dập: chờ một chút rồi hỏi lại một lần.
+                    try { Thread.sleep(1500); timDiaDiem(q, ganLat, ganLon) } catch (e2: Exception) { loiMang = e2; soLanLoi++; continue }
+                }
                 for (d in ds) if (gop.none { HinhHoc.khoangCach(it.lat, it.lon, d.lat, d.lon) < 30 && it.ten == d.ten }) gop.add(d)
+                // Đã có kết quả đúng tên thì thôi, không hỏi thêm.
+                if (locTheoDuong(gop, muc.chinh, chu, khopHet = muc.khopHet).isNotEmpty()) break
             }
             val hop = locTheoDuong(gop, muc.chinh, chu, khopHet = muc.khopHet)
             if (hop.isNotEmpty()) return hop.map { d ->
