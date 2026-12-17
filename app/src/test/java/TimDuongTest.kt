@@ -159,6 +159,7 @@ class TimDuongTest {
             "Ga Vũ Ẻn, xã Hoàng Cương, tỉnh Phú Thọ" to "Vũ Ẻn",
         )
         for ((chu, can) in thu) {
+            Thread.sleep(1500)   // không hỏi dồn dập máy chủ miễn phí
             val ds = try { TimDuong.timChinhXacPhoton(chu, 20.96, 105.74) } catch (e: Exception) { null }
             Assume.assumeTrue(ds != null)
             println("Tìm đường: Photon '$chu' -> " + ds!!.take(2).joinToString { "${it.ten} (${it.diaChi}) ${it.lat},${it.lon}" })
