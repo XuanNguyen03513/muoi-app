@@ -97,6 +97,21 @@ class TramTest {
         assertEquals("trạm sạc VinFast", ds[0].tram.tenNgan())
     }
 
+    @Test fun treCaoToc_boCayXangDuongDuoi_giuCayXangTrongTramDungNghi() {
+        val n = 101
+        val la = DoubleArray(n) { lat0 + it * 50 / mDo }; val lo = DoubleArray(n) { lon0 }
+        val t = Tuyen(5000.0, 200.0, la, lo, "")
+        // Cả tuyến là cao tốc (loại 0), không phải đường nhánh.
+        val caoToc = DoanDuong(0, 120, 1, 120, IntArray(n) { Math.round(la[it] * 1e5).toInt() }, IntArray(n) { Math.round(lo[it] * 1e5).toInt() })
+        fun tram(id: String, loai: String, hang: String, bacM: Int, dongM: Int) =
+            Tram(id, loai, "", hang, lat0 + bacM / mDo, lon0 + dongM / mKinh)
+        val k = KhoDuLieu(emptyList(), listOf(caoToc), emptyList(), listOf(
+            tram("duoi", "xang", "Petrolimex", 1000, 80),     // cây xăng đường gom bên dưới: bỏ
+            tram("dn", "dung_nghi", "", 3000, 60),
+            tram("trong", "xang", "PVOIL", 3100, 90),         // cây xăng trong trạm dừng nghỉ: giữ
+        ))
+        assertEquals(listOf("dn", "trong"), TramTrenDuong.tramTrenTuyen(t, k).map { it.tram.id })
+    }
     // ---------- Dữ liệu thật (chỉ chạy trên máy dựng app, nơi có tải dữ liệu về) ----------
 
     private fun docThat(): KhoDuLieu? {
@@ -116,7 +131,10 @@ class TramTest {
             }
         }
         if (tram.isEmpty()) return null
-        return KhoDuLieu(emptyList(), emptyList(), emptyList(), tram, doan)
+        // Gói tốc độ Hà Nội (nếu có), để biết đoạn nào là cao tốc.
+        val td = System.getenv("MUOI_DU_LIEU")?.let { File(it, "ha-noi/toc_do.json.gz") }?.takeIf { it.exists() }
+            ?.let { DocDuLieu.tocDo(it.readBytes()) }.orEmpty()
+        return KhoDuLieu(emptyList(), td, emptyList(), tram, doan)
     }
 
     /** Lái theo từng đoạn cấm vượt / cấm ô tô thật (cả ngày), bắt đầu trước đầu đoạn 150 m: phải được nhắc. */
