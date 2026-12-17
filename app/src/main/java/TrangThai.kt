@@ -63,7 +63,7 @@ object DuLieuChung {
                 var k = kho
                 if (k == null) { k = tai.docTatCa(); if (k.cameras.isNotEmpty() || k.doan.isNotEmpty()) datKho(k, null) }
                 val lanTruoc = app.getSharedPreferences("cai_dat", 0).getLong(LAN_KIEM_TRA, 0)
-                if (batBuocKiemTra || k.doan.isEmpty() || k.bienCam.isEmpty() || System.currentTimeMillis() - lanTruoc > 12 * 3600_000L) {
+                if (batBuocKiemTra || k.doan.isEmpty() || k.bienCam.isEmpty() || k.tram.isEmpty() || System.currentTimeMillis() - lanTruoc > 12 * 3600_000L) {
                     TrangThai.moTaDuLieu.value = "Đang tải dữ liệu mới…"
                     val kq = tai.capNhat(coWifi(app))
                     if (kq.loi == null || kq.khuVuc.isNotEmpty()) {
@@ -88,6 +88,7 @@ object DuLieuChung {
         TrangThai.moTaDuLieu.value = buildString {
             append("${k.cameras.size} camera · ${k.doan.size / 1000} nghìn đoạn đường")
             if (k.bienCam.isNotEmpty()) append(" · ${k.bienCam.size} ngã tư có biển/làn")
+            if (k.tram.isNotEmpty()) append(" · ${k.tram.count { it.loai == "xang" }} cây xăng")
             if (luc != null) append(" · cập nhật $luc")
             if (kq?.loi != null) append(" · lỗi tải: ${kq.loi}")
             if (k.doan.isEmpty()) append(" · CHƯA tải được giới hạn tốc độ")

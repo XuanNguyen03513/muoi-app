@@ -19,6 +19,8 @@ sealed class SuKien {
     class CameraPhiaTruoc(val camera: Camera, val khoangCachM: Int, val buoc: Int) : SuKien()
     class QuaTocDo(val gioiHan: Int, val tocDo: Int, val laUocTinh: Boolean, val gap: Boolean) : SuKien()
     /** Sắp tới ngã tư có biển cấm đang áp dụng và/hoặc làn chỉ để rẽ. denPhut: giờ hết cấm (phút trong ngày) nếu biển theo giờ. */
+    /** Xe vừa vào đoạn cấm vượt / đường cấm ô tô. conLaiM: còn bao nhiêu mét tới hết đoạn. */
+    class VaoDoanCam(val doan: DoanCam, val conLaiM: Int, val denPhut: Int?) : SuKien()
     class NgaTuPhiaTruoc(val diem: DiemCam, val khoangCachM: Int, val cam: List<LuatCam>, val lan: List<String>?, val denPhut: Int?) : SuKien()
 }
 
@@ -28,6 +30,8 @@ class TinhHinh(
     val cameraToi: Camera?, val khoangCachCameraM: Int?,
     /** Dòng nhắc ngã tư sắp tới, ví dụ "Cấm rẽ trái · 280 m". */
     val ngaTu: String? = null,
+    /** Dòng "Đoạn cấm vượt · còn 1,2 km" khi xe đang ở trong đoạn cấm. */
+    val doanCam: String? = null,
 )
 
 /**
@@ -45,6 +49,7 @@ class DongCo(private val kho: KhoDuLieu) {
 
     private val theoDoi = HashMap<String, TheoDoi>()
     private val ngaTu = NhacNgaTu(kho)
+    private val doanCam = NhacDoanCam(kho)
     private var doanHienTai: DoanDuong? = null
     private var lucBatDauVuot: Long? = null
     private var lucNhacTocDo: Long? = null
@@ -126,11 +131,16 @@ class DongCo(private val kho: KhoDuLieu) {
 
         // ---- Ngã tư phía trước: biển cấm rẽ, cấm quay đầu, làn chỉ để rẽ ----
         ngaTu.xuLy(d, coHuong)?.let { ra.add(it) }
+        doanCam.xuLy(d, coHuong)?.let { ra.add(it) }
         val nt = ngaTu.dangToi?.let { (diem, m) ->
             MoTaNgaTu.ngan(diem, diem.cam.filter { it.apDung(d.thu, d.phut) }) + " · " + m + " m"
         }
 
-        tinhHinh = TinhHinh(doan?.gioiHan, doan?.laUocTinh ?: false, c, c?.let { toiM.toInt() }, nt)
+        val dc = doanCam.dangTrong?.let { (dc, con) ->
+            (if (dc.loai == "cam_vuot") "Đoạn cấm vượt" else "Đường cấm ô tô") + " · còn " +
+                (if (con >= 1000) String.format(java.util.Locale.US, "%.1f km", con / 1000.0).replace('.', ',') else "$con m")
+        }
+        tinhHinh = TinhHinh(doan?.gioiHan, doan?.laUocTinh ?: false, c, c?.let { toiM.toInt() }, nt, dc)
         return ra
     }
 

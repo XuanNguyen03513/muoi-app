@@ -38,10 +38,18 @@ class DoanDuong(
  * Kho dữ liệu trong bộ nhớ, có chia ô lưới 0,01 độ (khoảng 1,1 km) để tìm nhanh những gì ở gần xe.
  * Không phụ thuộc Android, để thử được trên máy tính.
  */
-class KhoDuLieu(val cameras: List<Camera>, val doan: List<DoanDuong>, val bienCam: List<DiemCam> = emptyList()) {
+class KhoDuLieu(
+    val cameras: List<Camera>,
+    val doan: List<DoanDuong>,
+    val bienCam: List<DiemCam> = emptyList(),
+    val tram: List<Tram> = emptyList(),
+    val doanCam: List<DoanCam> = emptyList(),
+) {
     private val oCamera = HashMap<Long, MutableList<Camera>>()
     private val oDoan = HashMap<Long, MutableList<DoanDuong>>()
     private val oBienCam = HashMap<Long, MutableList<DiemCam>>()
+    private val oTram = HashMap<Long, MutableList<Tram>>()
+    private val oDoanCam = HashMap<Long, MutableList<DoanCam>>()
 
     init {
         for (c in cameras) oCamera.getOrPut(khoa(c.lat, c.lon)) { ArrayList(2) }.add(c)
@@ -62,11 +70,26 @@ class KhoDuLieu(val cameras: List<Camera>, val doan: List<DoanDuong>, val bienCa
             }
             for (k in daGan) oBienCam.getOrPut(k) { ArrayList(2) }.add(b)
         }
+        for (t in tram) oTram.getOrPut(khoa(t.lat, t.lon)) { ArrayList(2) }.add(t)
+        for (c in doanCam) {
+            val daGan = HashSet<Long>()
+            for (i in c.la.indices) {
+                daGan.add(khoa(c.la[i], c.lo[i]))
+                if (i > 0) {
+                    // Cạnh dài (cao tốc): thêm vài điểm giữa cho khỏi sót ô.
+                    val n = 1 + (HinhHoc.khoangCach(c.la[i - 1], c.lo[i - 1], c.la[i], c.lo[i]) / 500).toInt()
+                    for (k in 1 until n) daGan.add(khoa(c.la[i - 1] + (c.la[i] - c.la[i - 1]) * k / n, c.lo[i - 1] + (c.lo[i] - c.lo[i - 1]) * k / n))
+                }
+            }
+            for (k in daGan) oDoanCam.getOrPut(k) { ArrayList(2) }.add(c)
+        }
     }
 
     fun cameraGan(lat: Double, lon: Double): List<Camera> = lanCan(oCamera, lat, lon)
     fun doanGan(lat: Double, lon: Double): List<DoanDuong> = lanCan(oDoan, lat, lon).distinct()
     fun bienCamGan(lat: Double, lon: Double): List<DiemCam> = lanCan(oBienCam, lat, lon).distinct()
+    fun tramGan(lat: Double, lon: Double): List<Tram> = lanCan(oTram, lat, lon)
+    fun doanCamGan(lat: Double, lon: Double): List<DoanCam> = lanCan(oDoanCam, lat, lon).distinct()
 
     private fun <T> lanCan(bang: Map<Long, List<T>>, lat: Double, lon: Double): List<T> {
         val r = ArrayList<T>()
@@ -78,7 +101,8 @@ class KhoDuLieu(val cameras: List<Camera>, val doan: List<DoanDuong>, val bienCa
     private fun khoa(lat: Double, lon: Double) = Math.floor(lat * 100).toLong() * 100000 + Math.floor(lon * 100).toLong()
 
     companion object {
-        fun gop(cac: List<KhoDuLieu>) = KhoDuLieu(cac.flatMap { it.cameras }, cac.flatMap { it.doan }, cac.flatMap { it.bienCam })
+        fun gop(cac: List<KhoDuLieu>) = KhoDuLieu(cac.flatMap { it.cameras }, cac.flatMap { it.doan }, cac.flatMap { it.bienCam },
+            cac.flatMap { it.tram }, cac.flatMap { it.doanCam })
     }
 }
 
@@ -180,6 +204,11 @@ class TaiDuLieu(private val thuMuc: File) {
                 // Biển cấm rẽ, cấm quay đầu, mũi tên làn (nhẹ, vài trăm KB): tải mỗi khi có bản mới.
                 val tepBien = k.optString("tep_bien_cam")
                 if (tepBien.isNotEmpty()) taiNeuKhac(tepBien, k.getString("sha256_bien_cam"), File(tm, "bien_cam.json"), true)
+                // Trạm xăng, trạm sạc, trạm dừng nghỉ; đoạn cấm vượt, cấm ô tô.
+                val tepTram = k.optString("tep_tram")
+                if (tepTram.isNotEmpty()) taiNeuKhac(tepTram, k.getString("sha256_tram"), File(tm, "tram.json"), true)
+                val tepDoan = k.optString("tep_doan_cam")
+                if (tepDoan.isNotEmpty()) taiNeuKhac(tepDoan, k.getString("sha256_doan_cam"), File(tm, "doan_cam.json"), true)
             } catch (e: Exception) {
                 loi.add("$ma: ${e.message ?: e.javaClass.simpleName}")
             }
@@ -208,7 +237,13 @@ class TaiDuLieu(private val thuMuc: File) {
             val bc = File(tm, "bien_cam.json").takeIf { it.exists() }?.let {
                 try { DocBienCam.doc(it.readText()) } catch (e: Exception) { emptyList() }
             }.orEmpty()
-            KhoDuLieu(cam, td, bc)
+            val tr = File(tm, "tram.json").takeIf { it.exists() }?.let {
+                try { DocTramDuong.tram(it.readText()) } catch (e: Exception) { emptyList() }
+            }.orEmpty()
+            val dc = File(tm, "doan_cam.json").takeIf { it.exists() }?.let {
+                try { DocTramDuong.doanCam(it.readText()) } catch (e: Exception) { emptyList() }
+            }.orEmpty()
+            KhoDuLieu(cam, td, bc, tr, dc)
         }
         return KhoDuLieu.gop(cac)
     }

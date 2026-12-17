@@ -179,6 +179,30 @@ class CauNoi(private val ngauNhien: java.util.Random = java.util.Random()) {
         return ra
     }
 
+    /**
+     * Vào đoạn cấm: "Bắt đầu đoạn cấm vượt, dài khoảng 2 ki lô mét." /
+     * "Anh ơi, đây là đường cấm ô tô, cấm đến 9 giờ. Anh tìm chỗ quay ra nhé."
+     */
+    fun doanCam(s: SuKien.VaoDoanCam): String {
+        val gio = s.denPhut?.let { ", cấm đến " + chuGio(it) } ?: ""
+        return if (s.doan.loai == "cam_vuot") {
+            val dai = when {
+                s.conLaiM >= 1500 -> ", dài khoảng ${Math.round(s.conLaiM / 1000.0)} ki lô mét"
+                s.conLaiM >= 300 -> ", dài khoảng ${lamTronMet(s.conLaiM)} mét"
+                else -> ""
+            }
+            "Bắt đầu đoạn cấm vượt$dai$gio."
+        } else {
+            val t = s.doan.ten
+            val ten = when {
+                t.isEmpty() -> "đường này"
+                Regex("(?iu)^(đường|phố|ngõ|ngách|hẻm|cầu)\s").containsMatchIn(t) -> t
+                else -> "đường $t"
+            }
+            "Anh ơi, $ten cấm ô tô$gio. Anh tìm chỗ quay ra nhé."
+        }
+    }
+
     /** 570 phút -> "9 giờ 30"; 540 -> "9 giờ"; 1440 -> "hết ngày". */
     private fun chuGio(phut: Int) = when {
         phut >= 1440 -> "hết ngày"

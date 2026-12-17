@@ -22,8 +22,13 @@ class Tuyen(
     val lon: DoubleArray,
     val qua: String,                         // tên vài con đường chính đi qua
     val cameras: List<CameraTrenTuyen> = emptyList(),
+    /** Cây xăng, trạm sạc, trạm dừng nghỉ dọc tuyến. */
+    val trams: List<TramTrenTuyen> = emptyList(),
+    /** Đoạn cấm ô tô (thường theo giờ) mà tuyến đi qua. */
+    val doanCamOTo: List<DoanCam> = emptyList(),
 ) {
-    fun kemCamera(ds: List<CameraTrenTuyen>) = Tuyen(quangDuongM, thoiGianS, lat, lon, qua, ds)
+    fun kemCamera(ds: List<CameraTrenTuyen>) = Tuyen(quangDuongM, thoiGianS, lat, lon, qua, ds, trams, doanCamOTo)
+    fun kemTram(ds: List<TramTrenTuyen>, cam: List<DoanCam>) = Tuyen(quangDuongM, thoiGianS, lat, lon, qua, cameras, ds, cam)
 }
 
 /**

@@ -40,6 +40,13 @@ import org.maplibre.android.style.layers.PropertyFactory.lineColor
 import org.maplibre.android.style.layers.PropertyFactory.lineJoin
 import org.maplibre.android.style.layers.PropertyFactory.lineWidth
 import org.maplibre.geojson.LineString
+import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.layers.PropertyFactory.textField
+import org.maplibre.android.style.layers.PropertyFactory.textSize
+import org.maplibre.android.style.layers.PropertyFactory.textColor
+import org.maplibre.android.style.layers.PropertyFactory.textFont
+import org.maplibre.android.style.layers.PropertyFactory.textAllowOverlap
+import org.maplibre.android.style.layers.PropertyFactory.textIgnorePlacement
 
 /** Nền bản đồ OpenFreeMap: dữ liệu OpenStreetMap, miễn phí, không cần khóa. */
 const val NEN_BAN_DO = "https://tiles.openfreemap.org/styles/liberty"
@@ -53,6 +60,8 @@ fun BanDo(
     tuyenChon: Int = 0,
     diemDen: DiaDiem? = null,
     diemDung: List<DiaDiem> = emptyList(),
+    /** Cây xăng, trạm sạc, trạm dừng nghỉ cần hiện (dọc tuyến, hoặc quanh xe). */
+    trams: List<Tram> = emptyList(),
     /** true: bản đồ chạy theo xe. false: đứng yên để xem toàn tuyến. */
     theoXe: Boolean = true,
     /** Nhấn giữ trên bản đồ để chọn điểm đến. */
@@ -161,6 +170,33 @@ fun BanDo(
                         circleStrokeColor("#FFFFFF"),
                     )
                 )
+                // Trạm: Petrolimex xanh dương chữ P, cây xăng khác xám chữ X, trạm sạc xanh lá chữ S, dừng nghỉ nâu chữ N.
+                kieu.addSource(GeoJsonSource("tram"))
+                kieu.addLayer(
+                    CircleLayer("tram", "tram").withProperties(
+                        circleRadius(11f),
+                        circleColor(
+                            Expression.match(
+                                Expression.get("kieu"), Expression.literal("#757575"),
+                                Expression.stop("plx", "#1565C0"),
+                                Expression.stop("sac", "#2E7D32"),
+                                Expression.stop("dung_nghi", "#6D4C41"),
+                            )
+                        ),
+                        circleStrokeWidth(2f),
+                        circleStrokeColor("#FFFFFF"),
+                    )
+                )
+                kieu.addLayer(
+                    SymbolLayer("tram_chu", "tram").withProperties(
+                        textField(Expression.get("chu")),
+                        textSize(13f),
+                        textColor("#FFFFFF"),
+                        textFont(arrayOf("Noto Sans Bold")),
+                        textAllowOverlap(true),
+                        textIgnorePlacement(true),
+                    )
+                )
                 kieu.addSource(GeoJsonSource("xe"))
                 kieu.addLayer(
                     CircleLayer("xe", "xe").withProperties(
@@ -175,6 +211,22 @@ fun BanDo(
         }
         khung
     })
+
+    LaunchedEffect(trams, banDo) {
+        val m = banDo ?: return@LaunchedEffect
+        val ds = trams.map { t ->
+            val kieu = when {
+                t.loai == "xang" && t.laPetrolimex -> "plx"
+                else -> t.loai
+            }
+            val chu = when (kieu) { "plx" -> "P"; "xang" -> "X"; "sac" -> "S"; else -> "N" }
+            Feature.fromGeometry(Point.fromLngLat(t.lon, t.lat)).apply {
+                addStringProperty("kieu", kieu)
+                addStringProperty("chu", chu)
+            }
+        }
+        m.style?.getSourceAs<GeoJsonSource>("tram")?.setGeoJson(FeatureCollection.fromFeatures(ds))
+    }
 
     LaunchedEffect(cameras, banDo) {
         val m = banDo ?: return@LaunchedEffect

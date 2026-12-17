@@ -1,0 +1,206 @@
+package vn.muoi.troly
+
+import org.json.JSONObject
+
+/** Cây xăng (loai = "xang"), trạm sạc ô tô điện ("sac"), trạm dừng nghỉ ("dung_nghi"). hang trống = bản đồ chưa ghi hãng. */
+class Tram(
+    val id: String,
+    val loai: String,
+    val ten: String,
+    val hang: String,
+    val lat: Double,
+    val lon: Double,
+    val coXang: Boolean = false,
+) {
+    val laPetrolimex get() = hang == "Petrolimex"
+
+    /** Tên ngắn để hiện và để nói, ví dụ "Petrolimex", "cây xăng PVOIL", "trạm sạc VinFast". */
+    fun tenNgan(): String = when (loai) {
+        "xang" -> if (hang.isNotEmpty()) (if (hang == "Petrolimex") "Petrolimex" else "cây xăng $hang")
+            else if (ten.isNotEmpty()) ten else "cây xăng (chưa rõ hãng)"
+        "sac" -> "trạm sạc" + (if (hang.isNotEmpty()) " $hang" else "")
+        else -> if (ten.isNotEmpty()) ten else "trạm dừng nghỉ"
+    }
+}
+
+/** Một trạm nằm dọc tuyến, kèm quãng đường tính từ đầu tuyến tới nó. */
+class TramTrenTuyen(val tram: Tram, val cachDauM: Double)
+
+/**
+ * Đoạn cấm vượt (loai = "cam_vuot") hoặc đoạn cấm ô tô ("cam_o_to").
+ * chieu = 1: chỉ cấm theo chiều vẽ (điểm đầu -> điểm cuối); 0: cấm cả hai chiều.
+ */
+class DoanCam(
+    val id: String,
+    val loai: String,
+    val gio: List<IntArray>?,
+    val chieu: Int,
+    val ten: String,
+    val la: DoubleArray,
+    val lo: DoubleArray,
+) {
+    val congDon: DoubleArray = DoubleArray(la.size).also {
+        for (i in 1 until la.size) it[i] = it[i - 1] + HinhHoc.khoangCach(la[i - 1], lo[i - 1], la[i], lo[i])
+    }
+    val tong get() = congDon.last()
+    private val luat = LuatCam(loai, gio, "")
+    fun apDung(thu: Int?, phut: Int?) = luat.apDung(thu, phut)
+    fun denPhut(thu: Int?, phut: Int?) = luat.denPhut(thu, phut)
+}
+
+object DocTramDuong {
+    fun tram(chu: String): List<Tram> {
+        val ds = JSONObject(chu).getJSONArray("tram")
+        return (0 until ds.length()).mapNotNull { i ->
+            val o = ds.getJSONObject(i)
+            val loai = o.optString("loai")
+            if (loai !in setOf("xang", "sac", "dung_nghi")) null
+            else Tram(o.getString("id"), loai, o.optString("ten"), o.optString("hang"),
+                o.getDouble("lat"), o.getDouble("lon"), o.optBoolean("co_xang", false))
+        }
+    }
+
+    fun doanCam(chu: String): List<DoanCam> {
+        val ds = JSONObject(chu).getJSONArray("doan")
+        val ra = ArrayList<DoanCam>(ds.length())
+        for (i in 0 until ds.length()) {
+            val o = ds.getJSONObject(i)
+            val loai = o.optString("loai")
+            if (loai != "cam_vuot" && loai != "cam_o_to") continue
+            val (la, lo) = DocDuLieu.giaiMaPolyline(o.getString("duong"))
+            if (la.size < 2) continue
+            val g = o.optJSONArray("gio")
+            val gio = g?.let { a -> (0 until a.length()).map { k -> a.getJSONArray(k).let { x -> intArrayOf(x.getInt(0), x.getInt(1), x.getInt(2)) } } }
+            ra.add(DoanCam(o.getString("id"), loai, gio, o.optInt("chieu", 0), o.optString("ten"),
+                DoubleArray(la.size) { la[it] / 1e5 }, DoubleArray(lo.size) { lo[it] / 1e5 }))
+        }
+        return ra
+    }
+}
+
+/** Trạm và đoạn cấm trên một tuyến đã tính. */
+object TramTrenDuong {
+    /** Trạm cách tuyến không quá 250 m (cây xăng, trạm sạc) hoặc 150 m (trạm dừng nghỉ), xếp theo thứ tự gặp. */
+    fun tramTrenTuyen(t: Tuyen, kho: KhoDuLieu): List<TramTrenTuyen> {
+        if (kho.tram.isEmpty()) return emptyList()
+        val tot = HashMap<String, Pair<Double, Double>>()
+        val theoId = HashMap<String, Tram>()
+        var cong = 0.0
+        for (i in 1 until t.lat.size) {
+            val aLa = t.lat[i - 1]; val aLo = t.lon[i - 1]; val bLa = t.lat[i]; val bLo = t.lon[i]
+            val dai = HinhHoc.khoangCach(aLa, aLo, bLa, bLo)
+            val soDiem = 1 + (dai / 800).toInt()
+            val gan = (0..soDiem).flatMap { k ->
+                val f = k.toDouble() / soDiem
+                kho.tramGan(aLa + (bLa - aLa) * f, aLo + (bLo - aLo) * f)
+            }.distinct()
+            for (c in gan) {
+                val (cach, _) = HinhHoc.toiDoan(c.lat, c.lon, aLa, aLo, bLa, bLo)
+                if (cach > (if (c.loai == "dung_nghi") 150.0 else 250.0)) continue
+                val doc = cong + minOf(dai, HinhHoc.khoangCach(aLa, aLo, c.lat, c.lon))
+                val cu = tot[c.id]
+                if (cu == null || cach < cu.first) { tot[c.id] = cach to doc; theoId[c.id] = c }
+            }
+            cong += dai
+        }
+        return tot.map { (id, v) -> TramTrenTuyen(theoId.getValue(id), v.second) }.sortedBy { it.cachDauM }
+    }
+
+    /** Đoạn cấm ô tô mà tuyến đi qua (thường là cấm theo giờ, vì máy tính đường đã tránh đoạn cấm cả ngày). */
+    fun doanCamOToTrenTuyen(t: Tuyen, kho: KhoDuLieu): List<DoanCam> {
+        if (kho.doanCam.isEmpty()) return emptyList()
+        val ra = LinkedHashMap<String, DoanCam>()
+        val trung = HashMap<String, Int>()
+        for (i in 1 until t.lat.size) {
+            val aLa = t.lat[i - 1]; val aLo = t.lon[i - 1]; val bLa = t.lat[i]; val bLo = t.lon[i]
+            val dai = HinhHoc.khoangCach(aLa, aLo, bLa, bLo)
+            val soDiem = 1 + (dai / 40).toInt()
+            for (k in 0..soDiem) {
+                val f = k.toDouble() / soDiem
+                val la = aLa + (bLa - aLa) * f; val lo = aLo + (bLo - aLo) * f
+                for (d in kho.doanCamGan(la, lo)) {
+                    if (d.loai != "cam_o_to" || d.id in ra) continue
+                    var gan = Double.MAX_VALUE
+                    for (j in 1 until d.la.size) gan = minOf(gan, HinhHoc.toiDoan(la, lo, d.la[j - 1], d.lo[j - 1], d.la[j], d.lo[j]).first)
+                    // Phải có ít nhất 3 điểm (khoảng 80 m) của tuyến nằm sát đoạn cấm, để không tính chỗ chỉ cắt ngang.
+                    if (gan < 8) { val n = (trung[d.id] ?: 0) + 1; trung[d.id] = n; if (n >= 3) ra[d.id] = d }
+                }
+            }
+        }
+        return ra.values.toList()
+    }
+}
+
+/**
+ * Nhắc khi xe đi vào đoạn cấm vượt (ngay đầu đoạn) và khi xe đi vào đường cấm ô tô (đang trong giờ cấm).
+ * Phải khớp đúng đường, đúng chiều, 2–3 lần vị trí liên tiếp và xe đang tiến dọc đoạn, để không nhắc nhầm
+ * cho đường song song hay đường cắt ngang. Mỗi đoạn nhắc một lần; xe đi xa hơn 1 km thì quên.
+ */
+class NhacDoanCam(private val kho: KhoDuLieu) {
+    private val daNhac = HashMap<String, DoanCam>()
+    private var khop = HashMap<String, Pair<Int, Double>>()      // id -> (số lần khớp liên tiếp, vị trí dọc đoạn lần trước)
+
+    /** Đoạn cấm xe đang đi bên trong và số mét còn lại, để hiện lên màn hình. */
+    var dangTrong: Pair<DoanCam, Int>? = null; private set
+
+    fun xuLy(d: Diem, coHuong: Boolean): SuKien.VaoDoanCam? {
+        daNhac.values.removeAll { HinhHoc.khoangCach(d.lat, d.lon, it.la[0], it.lo[0]) > 1000 + it.tong &&
+            HinhHoc.khoangCach(d.lat, d.lon, it.la.last(), it.lo.last()) > 1000 }
+        if (!coHuong || d.huong == null) { khop.clear(); dangTrong = null; return null }
+        var trong: Pair<DoanCam, Int>? = null
+        val moi = HashMap<String, Pair<Int, Double>>()
+        var ra: SuKien.VaoDoanCam? = null
+        for (c in kho.doanCamGan(d.lat, d.lon)) {
+            if (!c.apDung(d.thu, d.phut)) continue
+            val chiu = (if (c.loai == "cam_o_to") 10.0 else 15.0) + minOf(d.saiSoM, if (c.loai == "cam_o_to") 15.0 else 20.0)
+            val (doc, xuoi) = viTri(c, d, chiu) ?: continue
+            val (n0, docTruoc) = khop[c.id] ?: (0 to Double.NaN)
+            // Xe phải tiến dọc đoạn (theo chiều đang đi) so với lần trước.
+            val tien = docTruoc.isNaN() || (if (xuoi) doc > docTruoc else doc < docTruoc)
+            val n = if (tien) n0 + 1 else 1
+            moi[c.id] = n to doc
+            if (n >= 2 && (trong == null || c.loai == "cam_o_to")) trong = c to (if (xuoi) c.tong - doc else doc).toInt()
+            if (c.id in daNhac) continue
+            val canKhop = if (c.loai == "cam_o_to") 3 else 2
+            if (n < canKhop) continue
+            val tuDau = if (xuoi) doc else c.tong - doc
+            if (c.loai == "cam_vuot" && tuDau > 150) { daNhac[c.id] = c; continue }   // đã đi giữa đoạn từ trước: không nhắc
+            if (ra == null || c.loai == "cam_o_to") {
+                val conLai = (if (xuoi) c.tong - doc else doc).toInt()
+                ra = SuKien.VaoDoanCam(c, conLai, c.denPhut(d.thu, d.phut))
+            }
+        }
+        khop = moi
+        dangTrong = trong
+        ra?.let { daNhac[it.doan.id] = it.doan }
+        return ra
+    }
+
+    /** (vị trí dọc đoạn tính từ điểm đầu, xe đi xuôi chiều vẽ?) nếu xe đang ở trên đoạn và đúng chiều; ngược lại null. */
+    private fun viTri(c: DoanCam, d: Diem, chiu: Double): Pair<Double, Boolean>? {
+        val hg = d.huong ?: return null
+        var tot = Double.MAX_VALUE; var ra: Pair<Double, Boolean>? = null
+        for (i in 1 until c.la.size) {
+            val (m, h) = HinhHoc.toiDoan(d.lat, d.lon, c.la[i - 1], c.lo[i - 1], c.la[i], c.lo[i])
+            if (m > chiu || m >= tot) continue
+            val xuoi = HinhHoc.lech(hg, h) <= 35
+            val nguoc = c.chieu == 0 && HinhHoc.lech(hg, (h + 180) % 360) <= 35
+            if (!xuoi && !nguoc) continue
+            tot = m
+            val dai = c.congDon[i] - c.congDon[i - 1]
+            ra = (c.congDon[i - 1] + minOf(dai, HinhHoc.khoangCach(c.la[i - 1], c.lo[i - 1], d.lat, d.lon))) to xuoi
+        }
+        return ra
+    }
+}
+
+/** Mô tả khung giờ cấm ngắn gọn để hiện: " (6:00–9:00, 16:00–19:00)". */
+object MoTaGio {
+    fun ngan(gio: List<IntArray>?): String {
+        if (gio.isNullOrEmpty()) return ""
+        fun g(p: Int) = "${p / 60}:" + (p % 60).toString().padStart(2, '0')
+        val ds = gio.map { g(it[1]) + "–" + g(it[2]) }.distinct()
+        val ngay = if (gio.all { it[0] == 127 }) "" else if (gio.all { it[0] == 31 }) " thứ 2–6" else " vài ngày"
+        return " (" + ds.joinToString(", ") + ngay + ")"
+    }
+}

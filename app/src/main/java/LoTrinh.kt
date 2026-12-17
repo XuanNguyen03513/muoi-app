@@ -28,7 +28,10 @@ object LoTrinh {
                     listOf(tu.latitude to tu.longitude) + conPhaiDung().map { it.lat to it.lon } + listOf(diemDen.lat to diemDen.lon)
                 )
                 val kho = DuLieuChung.kho
-                val coCam = if (kho == null) ds else ds.map { it.kemCamera(TimDuong.cameraTrenTuyen(it, kho)) }
+                val coCam = if (kho == null) ds else ds.map {
+                    it.kemCamera(TimDuong.cameraTrenTuyen(it, kho))
+                        .kemTram(TramTrenDuong.tramTrenTuyen(it, kho), TramTrenDuong.doanCamOToTrenTuyen(it, kho))
+                }
                 if (lan != lanTinh) return@Thread   // đã có lần tính mới hơn
                 if (coCam.isEmpty()) {
                     TrangThai.loiTuyen.value = "Không tìm được đường ô tô tới điểm này."
@@ -129,8 +132,25 @@ object LoTrinh {
                     (if (conLai.isEmpty()) "Tiếp theo Muối đưa anh tới ${den.ten}." else "Điểm dừng tiếp theo là ${conLai[0].ten}.")
             }
         }
+        // Trạm dừng nghỉ phía trước khoảng 5 km (theo tuyến đang đi).
+        if (TrangThai.dangChay.value) nhacDungNghi(l)?.let { cau = if (cau == null) it else "$cau $it" }
         khiCoViTriTinhLai(l, den)
         return cau
+    }
+
+    private val daNhacDungNghi = HashSet<String>()
+
+    private fun nhacDungNghi(l: Location): String? {
+        val t = TrangThai.cacTuyen.value.getOrNull(TrangThai.tuyenChon.value) ?: return null
+        val dn = t.trams.filter { it.tram.loai == "dung_nghi" }
+        if (dn.isEmpty()) return null
+        val (cach, daDi) = TimDuong.viTriTrenTuyen(t, l.latitude, l.longitude)
+        if (cach > 60) return null
+        val toi = dn.firstOrNull { it.tram.id !in daNhacDungNghi && it.cachDauM - daDi in 2500.0..5500.0 } ?: return null
+        daNhacDungNghi.add(toi.tram.id)
+        val km = Math.round((toi.cachDauM - daDi) / 1000.0)
+        val ten = toi.tram.ten.takeIf { it.isNotEmpty() }?.let { " $it" } ?: ""
+        return "Phía trước khoảng $km ki lô mét có trạm dừng nghỉ$ten" + (if (toi.tram.coXang) ", có cây xăng." else ".")
     }
 
     private fun khiCoViTriTinhLai(l: Location, den: DiaDiem) {

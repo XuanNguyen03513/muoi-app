@@ -269,9 +269,16 @@ fun ManHinhChinh() {
     NgheViTriKhiChuaDi(bat = coQuyen && !dangChay)
 
     Box(Modifier.fillMaxSize()) {
+        // Trạm hiện trên bản đồ: có tuyến thì trạm dọc tuyến; chưa có tuyến thì trạm quanh xe (khoảng 2–3 km).
+        val oXe = viTri?.let { Math.floor(it.latitude * 100).toLong() * 100000 + Math.floor(it.longitude * 100).toLong() }
+        val tuyenDangChon = cacTuyen.getOrNull(tuyenChon)
+        val tramHien = remember(tuyenDangChon, oXe, cameras) {
+            tuyenDangChon?.trams?.map { it.tram }
+                ?: viTri?.let { l -> TrangThai.kho?.tramGan(l.latitude, l.longitude) }.orEmpty()
+        }
         BanDo(
             viTri, cameras, Modifier.fillMaxSize(),
-            cacTuyen = cacTuyen, tuyenChon = tuyenChon, diemDen = diemDen, diemDung = diemDung,
+            cacTuyen = cacTuyen, tuyenChon = tuyenChon, diemDen = diemDen, diemDung = diemDung, trams = tramHien,
             theoXe = dangChay || diemDen == null,
             khiNhanGiu = { la, lo ->
                 val d = DiaDiem("Điểm chọn trên bản đồ", String.format(Locale.US, "%.5f, %.5f", la, lo), la, lo)
@@ -607,6 +614,29 @@ private fun BangLoTrinh(
                         color = Vang, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     if (chon && t.cameras.size > 4) Text("… và ${t.cameras.size - 4} camera nữa", color = Vang, fontSize = 14.sp)
+                    if (chon) {
+                        val xang = t.trams.filter { it.tram.loai == "xang" }
+                        val soPlx = xang.count { it.tram.laPetrolimex }
+                        val soSac = t.trams.count { it.tram.loai == "sac" }
+                        val dn = t.trams.filter { it.tram.loai == "dung_nghi" }
+                        Text(
+                            "⛽ ${xang.size} cây xăng ($soPlx Petrolimex) · 🔌 $soSac trạm sạc" +
+                                (if (dn.isNotEmpty()) " · ${dn.size} trạm dừng nghỉ" else ""),
+                            color = Color(0xFF90CAF9), fontSize = 14.sp,
+                        )
+                        // Petrolimex dọc tuyến, để anh định chỗ đổ xăng.
+                        val dsPlx = xang.filter { it.tram.laPetrolimex }
+                        if (dsPlx.isNotEmpty()) Text(
+                            "Petrolimex ở km " + dsPlx.take(8).joinToString(", ") { chuKmNgan(it.cachDauM) } +
+                                (if (dsPlx.size > 8) "…" else ""),
+                            color = Color(0xFF90CAF9), fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        )
+                        for (dc in t.doanCamOTo.take(3)) Text(
+                            "⚠ Qua đường cấm ô tô " + (if (dc.gio != null) "theo giờ" else "") +
+                                (if (dc.ten.isNotEmpty()) ": " + dc.ten else "") + MoTaGio.ngan(dc.gio),
+                            color = Color(0xFFFF8A65), fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }
@@ -666,6 +696,24 @@ private fun BangChuyenDi(
             color = Vang, fontSize = 22.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
         )
         if (cam.moTa.isNotEmpty()) Text(cam.moTa, color = Color.White, fontSize = 15.sp, textAlign = TextAlign.Center)
+    }
+    if (dangChay && tuyen != null && viTri != null && tuyen.trams.isNotEmpty()) {
+        val daDi = TimDuong.viTriTrenTuyen(tuyen, viTri.latitude, viTri.longitude).second
+        val truoc = tuyen.trams.filter { it.cachDauM > daDi + 50 }
+        val xang = truoc.firstOrNull { it.tram.loai == "xang" }
+        val plx = truoc.firstOrNull { it.tram.loai == "xang" && it.tram.laPetrolimex }
+        val sac = truoc.firstOrNull { it.tram.loai == "sac" }
+        val dong = buildList {
+            if (xang != null) add("⛽ " + xang.tram.tenNgan() + " " + chuKm(xang.cachDauM - daDi))
+            if (plx != null && plx !== xang) add("Petrolimex " + chuKm(plx.cachDauM - daDi))
+            if (sac != null) add("🔌 " + chuKm(sac.cachDauM - daDi))
+        }
+        if (dong.isNotEmpty()) Text(dong.joinToString(" · "), color = Color(0xFF90CAF9), fontSize = 16.sp,
+            textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+    val dcChu = th?.doanCam
+    if (dangChay && dcChu != null) {
+        Text("⛔ " + dcChu, color = Color(0xFFFF5252), fontSize = 18.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
     }
     val ngaTu = th?.ngaTu
     if (dangChay && ngaTu != null) {

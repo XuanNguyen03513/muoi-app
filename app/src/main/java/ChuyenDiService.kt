@@ -144,6 +144,7 @@ class ChuyenDiService : Service(), LocationListener {
             is SuKien.CameraPhiaTruoc -> giong?.noi(cauNoi.camera(s), gap = s.buoc == 2)
             is SuKien.QuaTocDo -> giong?.noi(cauNoi.tocDo(s), gap = s.gap)
             is SuKien.NgaTuPhiaTruoc -> giong?.noi(cauNoi.ngaTu(s))
+            is SuKien.VaoDoanCam -> giong?.noi(cauNoi.doanCam(s), gap = s.doan.loai == "cam_o_to")
         }
     }
 
