@@ -241,4 +241,27 @@ class LaiThuTest {
         val dc = DongCo(KhoDuLieu(listOf(Camera("x", la0 + 1.0, lo0, "giam_sat", "cao", "")), emptyList()))
         assertEquals(1, chay(dc, 0, 5000).count { it is SuKien.VungThieu })
     }
+
+    /** GPS kém kéo dài: không được giữ giới hạn của con đường đã rời. */
+    @Test fun gpsKemKeoDai_boGioiHanCu() {
+        val d40 = DoanDuong(2, 40, 0, 40, IntArray(11) { ((la0 + it * 100 / mDo) * 1e5).toInt() }, IntArray(11) { (lo0 * 1e5).toInt() })
+        val dc = DongCo(KhoDuLieu(emptyList(), listOf(d40)))
+        var m = 0.0; var t = 0L; var nhacSai = 0
+        while (m < 4000) {
+            val sk = dc.xuLy(Diem(la0 + m / mDo, lo0, 60.0, 0.0, t, if (m < 900) 5.0 else 45.0))
+            if (m > 1300) nhacSai += sk.count { it is SuKien.QuaTocDo }
+            if (m in 500.0..800.0) org.junit.Assert.assertEquals(40, dc.tinhHinh.gioiHan)
+            m += 60 / 3.6; t += 1000
+        }
+        org.junit.Assert.assertEquals(null, dc.tinhHinh.gioiHan)
+        org.junit.Assert.assertEquals(0, nhacSai)
+    }
+
+    @Test fun hangNoi_biTreo_chiKhiDocQuaLau() {
+        val h = HangNoi()
+        assertTrue(!h.biTreo(1_000_000))
+        h.them(CauCho("Đã qua camera.", 1, 60_000), 0)
+        assertTrue(!h.biTreo(3_000)); assertTrue(h.biTreo(20_000))
+        h.xong(21_000); assertTrue(!h.biTreo(60_000))
+    }
 }
