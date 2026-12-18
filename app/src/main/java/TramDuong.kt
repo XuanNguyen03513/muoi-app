@@ -318,7 +318,7 @@ class NhacLuuY(private val kho: KhoDuLieu) {
         val (p, m) = tot ?: return null
         // Nội thành gần như chỗ nào cũng có trường: xe đang chậm thì không cần nhắc, và hai lần nhắc cách nhau ít nhất 2 phút.
         // Chưa nhắc thì chưa đánh dấu: xe tăng tốc mà trường còn ở phía trước thì vẫn được nhắc.
-        if ((d.tocDoKmh ?: 0.0) < TOC_DO_NHAC || d.lucMs - lucNoi < 120_000) return null
+        if ((d.tocDoKmh ?: 0.0) < TOC_DO_NHAC || d.lucMs - lucNoi in 0 until 120_000) return null
         lucNoi = d.lucMs
         daNhac[p.id] = p
         return SuKien.LuuYPhiaTruoc(p, m.toInt())
