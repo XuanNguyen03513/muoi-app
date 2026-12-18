@@ -179,6 +179,26 @@ class CauNoi(private val ngauNhien: java.util.Random = java.util.Random()) {
         return ra
     }
 
+    /** Câu nói kèm mức ưu tiên và hạn chót phải bắt đầu nói. Dùng chung cho xe thật và lái thử. */
+    fun cho(s: SuKien, now: Long): CauCho = when (s) {
+        is SuKien.CameraPhiaTruoc -> when (s.buoc) {
+            2 -> CauCho(camera(s), 3, now + 4000)
+            1 -> CauCho(camera(s), 2, now + 6000)
+            else -> CauCho(camera(s), 0, now + 2000)
+        }
+        is SuKien.QuaTocDo -> CauCho(tocDo(s), if (s.gap) 3 else 2, now + 4000)
+        is SuKien.NgaTuPhiaTruoc -> CauCho(ngaTu(s), 2, now + 6000)
+        is SuKien.VaoDoanCam -> CauCho(doanCam(s), if (s.doan.loai == "cam_o_to") 3 else 2, now + 8000)
+        is SuKien.SapQuaToc -> CauCho(sapQuaToc(s), 1, now + 3000)
+        is SuKien.VaoKhuDanCu -> CauCho(vaoKhuDanCu(s), 1, now + 8000)
+        is SuKien.LuuYPhiaTruoc -> CauCho(luuY(s), 1, now + 8000)
+        is SuKien.VungThieu -> CauCho(vungThieu(s), 1, now + 60_000)
+    }
+
+    fun vungThieu(s: SuKien.VungThieu): String =
+        if (s.loai == "camera") "Khu vực này em chưa có dữ liệu camera. Em im lặng không có nghĩa là không có camera, anh để ý giúp em."
+        else "Khu vực này em chưa có dữ liệu đường, em không cảnh báo được tốc độ và camera."
+
     /** Nhắc sớm: "Anh yêu, nhẹ chân ga, sắp quá tốc độ cho phép 60 ki lô mét trên giờ." */
     fun sapQuaToc(s: SuKien.SapQuaToc): String {
         val cau = "sắp quá tốc độ cho phép ${s.gioiHan} ki lô mét trên giờ" + (if (s.laUocTinh) ", theo luật chung." else ".")

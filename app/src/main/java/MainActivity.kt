@@ -12,6 +12,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.WindowManager
@@ -136,6 +137,13 @@ private fun coQuyenViTri(ngu: Context) =
     ContextCompat.checkSelfPermission(ngu, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
         ContextCompat.checkSelfPermission(ngu, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
+/** Chỉ được cấp vị trí gần đúng: không có tốc độ, sai số vài km, Muối không cảnh báo được. */
+private fun chiViTriGanDung(ngu: Context) = coQuyenViTri(ngu) &&
+    ContextCompat.checkSelfPermission(ngu, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED
+
+private fun biTietKiemPin(ngu: Context) =
+    !(ngu.getSystemService(Context.POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(ngu.packageName)
+
 private fun gpsDangBat(ngu: Context) =
     (ngu.getSystemService(Context.LOCATION_SERVICE) as LocationManager)
         .isProviderEnabled(LocationManager.GPS_PROVIDER)
@@ -188,6 +196,7 @@ fun ManHinhChinh() {
     val dangChay by TrangThai.dangChay.collectAsState()
     val loiDichVu by TrangThai.loi.collectAsState()
     val loiGiong by TrangThai.loiGiong.collectAsState()
+    val amLuongTat by TrangThai.amLuongTat.collectAsState()
     val tinhHinh by TrangThai.tinhHinh.collectAsState()
     val moTaDuLieu by TrangThai.moTaDuLieu.collectAsState()
     val cameras by TrangThai.cameras.collectAsState()
@@ -209,12 +218,16 @@ fun ManHinhChinh() {
 
     // Đồng hồ mỗi giây: để biết GPS có bị mất không và GPS của máy có đang bật không.
     var bayGio by remember { mutableLongStateOf(SystemClock.elapsedRealtimeNanos()) }
+    var ganDung by remember { mutableStateOf(chiViTriGanDung(ngu)) }
+    var tietKiemPin by remember { mutableStateOf(biTietKiemPin(ngu)) }
     var gpsBat by remember { mutableStateOf(gpsDangBat(ngu)) }
     LaunchedEffect(Unit) {
         while (true) {
             delay(1000)
             bayGio = SystemClock.elapsedRealtimeNanos()
             gpsBat = gpsDangBat(ngu)
+            ganDung = chiViTriGanDung(ngu)
+            tietKiemPin = biTietKiemPin(ngu)
         }
     }
 
@@ -291,9 +304,11 @@ fun ManHinhChinh() {
         Column(Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
             val loi = when {
                 !gpsBat -> "GPS (Vị trí) của điện thoại đang TẮT. Anh bấm để bật."
+                ganDung -> LOI_QUYEN
                 canhBao != null -> canhBao
                 loiDichVu != null -> loiDichVu
                 loiGiong != null -> loiGiong
+                amLuongTat -> "Âm lượng phương tiện đang TẮT, anh sẽ không nghe được Muối. Anh tăng âm lượng lên."
                 else -> null
             }
             if (loi != null) {
@@ -306,12 +321,12 @@ fun ManHinhChinh() {
                         TextButton(onClick = { ngu.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }) {
                             Text("Mở cài đặt Vị trí", color = Vang, fontSize = 17.sp)
                         }
-                    } else if (loiGiong != null && canhBao == null && loiDichVu == null) {
+                    } else if (loiGiong != null && !ganDung && canhBao == null && loiDichVu == null) {
                         TextButton(onClick = {
                             try { ngu.startActivity(Intent("com.android.settings.TTS_SETTINGS")) }
                             catch (e: Exception) { ngu.startActivity(Intent(Settings.ACTION_SETTINGS)) }
                         }) { Text("Mở cài đặt giọng đọc", color = Vang, fontSize = 17.sp) }
-                    } else if (canMoCaiDatApp) {
+                    } else if (canMoCaiDatApp || ganDung) {
                         TextButton(onClick = {
                             ngu.startActivity(
                                 Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + ngu.packageName))
@@ -347,6 +362,10 @@ fun ManHinhChinh() {
                     moMaps = { moMaps() },
                 )
             }
+            if (!dangChay && tietKiemPin) TextButton(onClick = {
+                try { ngu.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + ngu.packageName))) }
+                catch (e: Exception) { ngu.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+            }) { Text("⚠ Bấm để điện thoại không tự tắt Muối giữa đường", color = Vang, fontSize = 15.sp) }
             Text(moTaDuLieu, color = Color(0xFF90A4AE), fontSize = 12.sp, textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = 6.dp))
         }

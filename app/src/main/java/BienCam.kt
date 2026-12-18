@@ -105,7 +105,7 @@ class NhacNgaTu(private val kho: KhoDuLieu) {
         for (c in kho.bienCamGan(d.lat, d.lon)) {
             val conLai = conLai(c, d, chiu) ?: continue
             val cam = c.cam.filter { it.apDung(d.thu, d.phut) }
-            if (cam.isEmpty() && c.lan == null) continue
+            if (cam.isEmpty() && (c.lan == null || MoTaNgaTu.lanChiRe(c.lan).first.isEmpty())) continue   // không có gì để nói
             val n = (lanKhop[c.id] ?: 0) + 1
             moi[c.id] = n
             if (tot == null || conLai < tot.second) tot = c to conLai

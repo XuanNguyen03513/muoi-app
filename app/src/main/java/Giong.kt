@@ -5,6 +5,7 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Bundle
+import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import java.util.Locale
@@ -26,8 +27,9 @@ class Giong(ngu: Context, private val khiSanSang: (loi: String?) -> Unit) {
 
     private var tts: TextToSpeech? = null
     @Volatile var sanSang = false; private set
-    private var dangNoi = 0
+    private val hang = HangNoi()
     private var soCau = 0
+    private var maDang = ""          // mã câu đang đọc, để bỏ qua tin báo của câu đã bị ngắt
 
     init {
         val coGoogle = try { ngu.packageManager.getPackageInfo(GOOGLE_TTS, 0); true } catch (e: Exception) { false }
@@ -54,28 +56,43 @@ class Giong(ngu: Context, private val khiSanSang: (loi: String?) -> Unit) {
         t.setSpeechRate(1.05f)
         t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(id: String?) {}
-            override fun onDone(id: String?) = xong()
-            @Deprecated("Deprecated in Java") override fun onError(id: String?) = xong()
-            override fun onError(id: String?, ma: Int) = xong()
+            override fun onDone(id: String?) = xong(id)
+            @Deprecated("Deprecated in Java") override fun onError(id: String?) = xong(id)
+            override fun onError(id: String?, ma: Int) = xong(id)
         })
         sanSang = true
         khiSanSang(null)
     }
 
-    /** gap = true: cắt câu đang nói để nói câu này ngay (cảnh báo gần, quá tốc độ gấp). */
-    @Synchronized fun noi(cau: String, gap: Boolean = false) {
-        val t = tts ?: return
+    /** Đưa câu vào lượt nói (xem HangNoi: câu gấp ngắt câu thường, câu quá hạn thì bỏ). */
+    @Synchronized fun noi(c: CauCho) {
         if (!sanSang) return
-        if (dangNoi == 0 || gap) am.requestAudioFocus(xinHaAm)
-        if (gap) dangNoi = 0
-        dangNoi++
-        val thamSo = Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1f) }
-        t.speak(cau, if (gap) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, thamSo, "muoi-${soCau++}")
+        hang.them(c, SystemClock.elapsedRealtime())?.let { doc(it) }
     }
 
-    @Synchronized private fun xong() {
-        dangNoi = (dangNoi - 1).coerceAtLeast(0)
-        if (dangNoi == 0) am.abandonAudioFocusRequest(xinHaAm)
+    /** Bỏ mọi câu đang chờ, nói ngay câu này (lời chào khi kết thúc). */
+    @Synchronized fun noiCuoi(chu: String) {
+        if (!sanSang) return
+        hang.xoaHet()
+        noi(CauCho(chu, 1, Long.MAX_VALUE))
+    }
+
+    private fun doc(c: CauCho) {
+        val t = tts ?: return
+        am.requestAudioFocus(xinHaAm)
+        maDang = "muoi-${soCau++}"
+        val thamSo = Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1f) }
+        if (t.speak(c.chu, TextToSpeech.QUEUE_FLUSH, thamSo, maDang) != TextToSpeech.SUCCESS) {
+            // Bộ đọc không nhận: bỏ lượt này, trả lại âm lượng cho nhạc, câu sau thử lại.
+            hang.xoaHet()
+            am.abandonAudioFocusRequest(xinHaAm)
+        }
+    }
+
+    @Synchronized private fun xong(id: String?) {
+        if (id != maDang) return
+        val c = hang.xong(SystemClock.elapsedRealtime())
+        if (c != null) doc(c) else am.abandonAudioFocusRequest(xinHaAm)
     }
 
     fun tat() {

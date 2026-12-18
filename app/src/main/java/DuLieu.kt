@@ -234,7 +234,9 @@ class TaiDuLieu(private val thuMuc: File) {
     /** Đọc mọi tỉnh đã có trên máy thành một kho. */
     fun docTatCa(): KhoDuLieu {
         val cac = thuMuc.listFiles()?.filter { it.isDirectory }.orEmpty().map { tm ->
-            val cam = File(tm, "camera.json").takeIf { it.exists() }?.let { DocDuLieu.camera(it.readText()) }.orEmpty()
+            val cam = File(tm, "camera.json").takeIf { it.exists() }?.let {
+                try { DocDuLieu.camera(it.readText()) } catch (e: Exception) { emptyList() }
+            }.orEmpty()
             val td = File(tm, "toc_do.json.gz").takeIf { it.exists() }?.let {
                 try { DocDuLieu.tocDo(it.readBytes()) } catch (e: Exception) { emptyList() }
             }.orEmpty()

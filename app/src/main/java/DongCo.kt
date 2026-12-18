@@ -20,6 +20,8 @@ sealed class SuKien {
     class QuaTocDo(val gioiHan: Int, val tocDo: Int, val laUocTinh: Boolean, val gap: Boolean) : SuKien()
     /** Tốc độ đã sát giới hạn (từ giới hạn trừ 5 km/h). */
     class SapQuaToc(val gioiHan: Int, val laUocTinh: Boolean) : SuKien()
+    /** Đang ở vùng Muối thiếu dữ liệu: "camera" hoặc "duong" (không có cả giới hạn tốc độ). */
+    class VungThieu(val loai: String) : SuKien()
     /** Vừa vào khu đông dân cư (đoán). */
     class VaoKhuDanCu(val gioiHan: Int, val laUocTinh: Boolean) : SuKien()
     /** Trường học / chợ phía trước. */
@@ -76,8 +78,14 @@ class DongCo(private val kho: KhoDuLieu) {
     var tinhHinh = TinhHinh(null, false, null, null); private set
 
     fun xuLy(d: Diem): List<SuKien> {
+        // Vị trí kém (theo mạng, hoặc sai số lớn) không dùng để cảnh báo: dễ báo nhầm và làm hỏng phần theo dõi camera.
+        if (d.tocDoKmh == null || d.saiSoM > 60) {
+            if (d.lucMs - lucDiemTruoc > 5000) tinhHinh = TinhHinh(null, false, null, null)
+            return emptyList()
+        }
+        if (d.lucMs - lucDiemTruoc > 5000) { doanHienTai = null; lanDoanKhac = 0 }
         val ra = ArrayList<SuKien>()
-        val tocDo = d.tocDoKmh ?: 0.0
+        val tocDo = d.tocDoKmh
         val coHuong = d.huong != null && tocDo >= 8   // dưới 8 km/h hướng GPS rất nhiễu
 
         // ---- Giới hạn tốc độ của đoạn đường đang đi ----
@@ -128,45 +136,54 @@ class DongCo(private val kho: KhoDuLieu) {
         var toi: Camera? = null; var toiM = Double.MAX_VALUE
         val ganDay = kho.cameraGan(d.lat, d.lon)
         val conGan = HashSet<String>()
+        val phia = ArrayList<Pair<Camera, Double>>()      // các camera ở phía trước
+        var vuaQua: SuKien.CameraPhiaTruoc? = null
         for (c in ganDay) {
             val m = HinhHoc.khoangCach(d.lat, d.lon, c.lat, c.lon)
             if (m > 1500) continue
             conGan.add(c.id)
             val td = theoDoi.getOrPut(c.id) { TheoDoi() }
+            // Đã ra xa chỗ gần nhất hơn 300 m (quay đầu, đi vòng): coi như chưa báo, để lần quay lại vẫn được báo.
+            if (m > td.ganNhatM + 300) { td.ganNhatM = m; td.buocDaBao = 0; td.daBaoQua = false }
             val lech = if (coHuong) HinhHoc.lech(d.huong!!, HinhHoc.huong(d.lat, d.lon, c.lat, c.lon)) else 180.0
             // Phía trước: lệch hướng nhỏ VÀ cách đường thẳng trước đầu xe không quá 120 m
             // (bớt báo nhầm camera ở đường song song).
             val lechNgangM = m * Math.sin(Math.toRadians(lech))
-            val phiaTruoc = coHuong && lech <= (if (m < 80) 60.0 else 35.0) && lechNgangM <= 120
+            val phiaTruoc = coHuong && lech <= (if (m < 80) 60.0 else 35.0) && lechNgangM <= (if (m <= 200) LECH_GAN_M else LECH_XA_M)
             val dangToiGan = m < td.ganNhatM + 5
             if (m < td.ganNhatM) td.ganNhatM = m
 
-            if (phiaTruoc && dangToiGan && m < toiM) { toi = c; toiM = m }
+            if (phiaTruoc && dangToiGan) { phia.add(c to m); if (m < toiM) { toi = c; toiM = m } }
 
             // Đã qua: từng tới gần dưới 80 m, nay đã xa hơn chỗ gần nhất 40 m (hoặc camera đã ở sau lưng).
             if (td.buocDaBao >= 1 && !td.daBaoQua && td.ganNhatM < 80 &&
                 (m > td.ganNhatM + 40 || (coHuong && m < 150 && HinhHoc.lech(d.huong!!, HinhHoc.huong(d.lat, d.lon, c.lat, c.lon)) > 110))
             ) {
                 td.daBaoQua = true
-                ra.add(SuKien.CameraPhiaTruoc(c, m.toInt(), 3))
+                vuaQua = SuKien.CameraPhiaTruoc(c, m.toInt(), 3)
             }
         }
         // Quên camera đã ra xa (ngoài 1,5 km).
         theoDoi.keys.retainAll(conGan)
 
         val c = toi
-        if (c != null) {
-            val td = theoDoi.getValue(c.id)
+        // Camera gần nhất còn cần báo (không chỉ camera đứng đầu: hai camera sát nhau thì camera sau vẫn được báo kịp).
+        for ((k, m) in phia.sortedBy { it.second }) {
             val buoc = when {
-                toiM <= 200 -> 2
-                toiM <= nguongXa && toiM > 250 -> 1
+                m <= 200 -> 2
+                m <= nguongXa && m > 250 -> 1
                 else -> 0
             }
-            if (buoc > td.buocDaBao) {
-                td.buocDaBao = buoc
-                ra.add(0, SuKien.CameraPhiaTruoc(c, toiM.toInt(), buoc))
-            }
+            if (buoc <= theoDoi.getValue(k.id).buocDaBao) continue
+            theoDoi.getValue(k.id).buocDaBao = buoc
+            // Nhiều camera cùng một ngã tư: nói một lần. Camera khác loại (tốc độ, đèn đỏ) thì vẫn báo riêng.
+            for (x in ganDay) if (x !== k && (x.loai == k.loai || x.loai == "giam_sat") &&
+                HinhHoc.khoangCach(x.lat, x.lon, k.lat, k.lon) <= 80) theoDoi[x.id]?.let { it.buocDaBao = maxOf(it.buocDaBao, buoc); it.daBaoQua = true }
+            ra.add(0, SuKien.CameraPhiaTruoc(k, m.toInt(), buoc))
+            break
         }
+        // "Đã qua camera": không nói khi phía trước lại sắp có camera khác.
+        vuaQua?.let { if (phia.none { p -> p.second <= nguongXa }) ra.add(it) }
 
         // ---- Ngã tư phía trước: biển cấm rẽ, cấm quay đầu, làn chỉ để rẽ ----
         ngaTu.xuLy(d, coHuong)?.let { ra.add(it) }
@@ -186,6 +203,8 @@ class DongCo(private val kho: KhoDuLieu) {
             quangNgoaiKdcM = 0.0
         }
 
+        vungThieu(d, tocDo)?.let { ra.add(it) }
+
         // ---- Trường học, chợ phía trước ----
         // Trên làn chính cao tốc (kể cả đường trên cao) thì trường, chợ ở đường bên dưới không liên quan: không nhắc.
         val trenCaoToc = doan != null && doan.loaiDuong == 0 && !doan.laNhanh
@@ -199,11 +218,45 @@ class DongCo(private val kho: KhoDuLieu) {
         return ra
     }
 
+    // ---- Vùng thiếu dữ liệu: nói thật một lần, để anh không tưởng im lặng là an toàn ----
+    private var quangKhongDuongM = 0.0
+    private var daBaoKhongDuong = false
+    private var daBaoKhongCamera = false
+    private var quangXetCameraM = 0.0
+
+    private fun vungThieu(d: Diem, tocDo: Double): SuKien.VungThieu? {
+        if (tocDo < 8) return null
+        val buocM = tocDo / 3.6
+        if (kho.doan.isNotEmpty()) {
+            if (doanHienTai != null) { quangKhongDuongM = 0.0; daBaoKhongDuong = false }
+            else if (kho.doanGan(d.lat, d.lon).isEmpty()) quangKhongDuongM += buocM
+            if (quangKhongDuongM >= 2000 && !daBaoKhongDuong) { daBaoKhongDuong = true; daBaoKhongCamera = true; return SuKien.VungThieu("duong") }
+        }
+        if (kho.cameras.isEmpty() || daBaoKhongCamera) return null
+        quangXetCameraM += buocM
+        if (quangXetCameraM < 500) return null
+        quangXetCameraM = 0.0
+        if (kho.cameras.all { HinhHoc.khoangCach(d.lat, d.lon, it.lat, it.lon) > 15_000 }) { daBaoKhongCamera = true; return SuKien.VungThieu("camera") }
+        return null
+    }
+
+    /** Hai đoạn đường có nối vào nhau không (đầu đoạn này chạm đoạn kia). */
+    private fun noiNhau(a: DoanDuong, b: DoanDuong): Boolean {
+        fun cham(x: DoanDuong, y: DoanDuong) = intArrayOf(0, x.lat.size - 1).any { k ->
+            (1 until y.lat.size).any { i ->
+                HinhHoc.toiDoan(x.lat[k] / 1e5, x.lon[k] / 1e5, y.lat[i - 1] / 1e5, y.lon[i - 1] / 1e5, y.lat[i] / 1e5, y.lon[i] / 1e5).first < 4
+            }
+        }
+        return cham(a, b) || cham(b, a)
+    }
+
     /** Đoạn đường gần nhất trong 25 m, cùng hướng với xe (đường một chiều phải đúng chiều). */
     private fun timDoan(d: Diem): DoanDuong? {
         var tot: DoanDuong? = null; var diemTot = Double.MAX_VALUE
         val gioiHanM = 25.0 + (d.saiSoM - 10).coerceIn(0.0, 15.0)
+        val cu = doanHienTai
         for (doan in kho.doanGan(d.lat, d.lon)) {
+            var nho = Double.MAX_VALUE
             for (i in 1 until doan.lat.size) {
                 val (m, h) = HinhHoc.toiDoan(d.lat, d.lon,
                     doan.lat[i - 1] / 1e5, doan.lon[i - 1] / 1e5, doan.lat[i] / 1e5, doan.lon[i] / 1e5)
@@ -212,10 +265,24 @@ class DongCo(private val kho: KhoDuLieu) {
                 val lech = if (doan.motChieu) lechXuoi else minOf(lechXuoi, 180 - lechXuoi)
                 if (lech > 35) continue
                 // Điểm: càng gần càng tốt; lệch hướng và đường nhánh bị cộng thêm.
-                val diem = m + lech * 0.3 + (if (doan.laNhanh) 8 else 0) + (if (doan === doanHienTai) -5 else 0)
-                if (diem < diemTot) { diemTot = diem; tot = doan }
+                nho = minOf(nho, m + lech * 0.3 + (if (doan.laNhanh) 8 else 0))
             }
+            if (nho == Double.MAX_VALUE) continue
+            // Xe đi liền mạch: ưu tiên đoạn đang đi và đoạn nối vào nó. Đang trên cao tốc/đường trên cao mà
+            // nhảy xuống đường chạy song song bên dưới (hoặc ngược lại) thì phải chắc hơn mới đổi.
+            if (cu != null) nho += when {
+                doan === cu -> -8.0
+                noiNhau(cu, doan) -> -6.0
+                (cu.loaiDuong == 0) != (doan.loaiDuong == 0) -> 10.0
+                else -> 0.0
+            }
+            if (nho < diemTot) { diemTot = nho; tot = doan }
         }
         return tot
+    }
+
+    companion object {
+        const val LECH_XA_M = 120.0
+        const val LECH_GAN_M = 60.0
     }
 }

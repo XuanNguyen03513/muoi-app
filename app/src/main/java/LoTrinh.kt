@@ -140,6 +140,9 @@ object LoTrinh {
 
     private val daNhacDungNghi = HashSet<String>()
 
+    /** Bắt đầu chuyến mới: trạm dừng nghỉ được nhắc lại từ đầu. */
+    fun batDauChuyen() = daNhacDungNghi.clear()
+
     private fun nhacDungNghi(l: Location): String? {
         val t = TrangThai.cacTuyen.value.getOrNull(TrangThai.tuyenChon.value) ?: return null
         val dn = t.trams.filter { it.tram.loai == "dung_nghi" }

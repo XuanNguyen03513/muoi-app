@@ -18,6 +18,8 @@ object TrangThai {
     val loi = MutableStateFlow<String?>(null)
     /** Lỗi giọng nói (ví dụ máy chưa có giọng tiếng Việt). */
     val loiGiong = MutableStateFlow<String?>(null)
+    /** Âm lượng phương tiện đang tắt: Muối nói mà anh không nghe được. */
+    val amLuongTat = MutableStateFlow(false)
     /** Giới hạn tốc độ và camera sắp tới, để vẽ lên màn hình. */
     val tinhHinh = MutableStateFlow<TinhHinh?>(null)
     /** Dòng mô tả dữ liệu đang dùng, ví dụ "299 camera · cập nhật 16/12 08:25". */
@@ -47,14 +49,14 @@ object DuLieuChung {
     private const val LAN_KIEM_TRA = "lan_kiem_tra_du_lieu"
 
     /** Nạp từ máy (nếu đã có), rồi nếu đã hơn 12 giờ chưa kiểm tra thì tải bản mới. Chạy ở luồng riêng. */
-    fun napNeuCan(ngu: Context, batBuocKiemTra: Boolean = false, xong: ((KhoDuLieu) -> Unit)? = null) {
+    fun napNeuCan(ngu: Context, batBuocKiemTra: Boolean = false) {
         val app = ngu.applicationContext
         synchronized(this) {
             if (dangNap) return
             val k = kho
             val lanTruoc = app.getSharedPreferences("cai_dat", 0).getLong(LAN_KIEM_TRA, 0)
             val canTai = batBuocKiemTra || System.currentTimeMillis() - lanTruoc > 12 * 3600_000L
-            if (k != null && !canTai) { xong?.invoke(k); return }
+            if (k != null && !canTai) return
             dangNap = true
         }
         Thread {
@@ -66,13 +68,12 @@ object DuLieuChung {
                 if (batBuocKiemTra || k.doan.isEmpty() || k.bienCam.isEmpty() || k.tram.isEmpty() || System.currentTimeMillis() - lanTruoc > 12 * 3600_000L) {
                     TrangThai.moTaDuLieu.value = "Đang tải dữ liệu mới…"
                     val kq = tai.capNhat(coWifi(app))
-                    if (kq.loi == null || kq.khuVuc.isNotEmpty()) {
+                    if (kq.loi == null) {     // còn lỗi thì lần mở app sau thử lại, không chờ 12 giờ
                         app.getSharedPreferences("cai_dat", 0).edit().putLong(LAN_KIEM_TRA, System.currentTimeMillis()).apply()
                     }
                     k = tai.docTatCa()
                     datKho(k, kq)
                 }
-                xong?.invoke(k)
             } catch (e: Throwable) {
                 TrangThai.moTaDuLieu.value = "Lỗi dữ liệu: ${e.javaClass.simpleName}"
             } finally {
