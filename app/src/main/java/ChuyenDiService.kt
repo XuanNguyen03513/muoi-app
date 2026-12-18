@@ -10,9 +10,13 @@ import android.content.pm.ServiceInfo
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.media.AudioManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 
@@ -26,7 +30,20 @@ class ChuyenDiService : Service(), LocationListener {
     private var dangNghe = false
     private var giong: Giong? = null
     private val cauNoi = CauNoi()
-    @Volatile private var dongCo: DongCo? = null
+    private var dongCo: DongCo? = null
+    private var khoDangDung: KhoDuLieu? = null
+    private val canhGps = CanhGps()
+    private var lucBatDau = 0L
+    private var lucTot: Long? = null              // lần cuối có vị trí GPS tốt
+    private var lucThuTai = 0L
+    private var daBaoThieu = false
+    /** Điện thoại tự tắt Muối giữa chuyến và không cho chạy lại: phải nói cho anh biết. */
+    private var biTat = false
+    private var khoaCpu: PowerManager.WakeLock? = null
+    private val dongHo = Handler(Looper.getMainLooper())
+    private val nhip = object : Runnable {
+        override fun run() { try { kiemTra() } catch (e: Exception) { }; dongHo.postDelayed(this, 2000) }
+    }
     private var daChao = false
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -38,9 +55,40 @@ class ChuyenDiService : Service(), LocationListener {
         cauNoi.coKhach = cd.getBoolean("co_khach", false)
         giong = Giong(this) { loi ->
             TrangThai.loiGiong.value = loi
-            if (loi == null && !daChao) { daChao = true; giong?.noi(cauNoi.chao()) }
+            if (loi == null && !daChao) {
+                daChao = true
+                noiThuong(if (biTat) "Điện thoại vừa tắt Muối. Em không cảnh báo được nữa, khi dừng xe anh mở lại app giúp em." else cauNoi.chao(), 60_000)
+            }
         }
-        DuLieuChung.napNeuCan(this) { kho -> dongCo = DongCo(kho) }
+        DuLieuChung.napNeuCan(this)
+    }
+
+    private fun noiThuong(chu: String, hanMs: Long) {
+        giong?.noi(CauCho(chu, 1, SystemClock.elapsedRealtime() + hanMs))
+    }
+
+    /** Lấy bộ tính theo kho dữ liệu mới nhất (dữ liệu có thể nạp xong sau khi đã bắt đầu đi). */
+    private fun layDongCo(): DongCo? {
+        val k = DuLieuChung.kho ?: return dongCo
+        if (k.cameras.isEmpty() && k.doan.isEmpty()) return dongCo
+        if (k !== khoDangDung) { khoDangDung = k; dongCo = DongCo(k) }
+        return dongCo
+    }
+
+    /** Mỗi 2 giây: mất GPS, thiếu dữ liệu, âm lượng tắt thì báo. Muối không được im lặng mà không nói lý do. */
+    private fun kiemTra() {
+        val now = SystemClock.elapsedRealtime()
+        canhGps.kiemTra(now, lucBatDau, lucTot)?.let { noiThuong(it, 20_000) }
+        if (now - (lucTot ?: now) > 6000) TrangThai.tinhHinh.value = null      // không để thông tin cũ trên màn hình
+        val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        TrangThai.amLuongTat.value = am.getStreamVolume(AudioManager.STREAM_MUSIC) == 0
+        if (layDongCo() == null) {
+            if (now - lucBatDau > 20_000 && !daBaoThieu) {
+                daBaoThieu = true
+                noiThuong("Em chưa có dữ liệu camera và tốc độ nên chưa cảnh báo được. Em đang tải, cần có mạng.", 60_000)
+            }
+            if (now - lucThuTai > 60_000) { lucThuTai = now; DuLieuChung.napNeuCan(this, batBuocKiemTra = true) }
+        } else if (daBaoThieu) { daBaoThieu = false; noiThuong("Đã có dữ liệu, em bắt đầu cảnh báo.", 60_000) }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -55,6 +103,7 @@ class ChuyenDiService : Service(), LocationListener {
                 if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
             )
         } catch (e: Exception) {
+            biTat = intent == null            // Android tự khởi động lại sau khi tắt Muối giữa chuyến
             TrangThai.loi.value = "Android không cho chạy theo dõi chuyến đi. Anh mở app và bấm Bắt đầu lại."
             dungHan()
             return START_NOT_STICKY
@@ -78,6 +127,11 @@ class ChuyenDiService : Service(), LocationListener {
                 gps.requestLocationUpdates(nguon, 1000L, 0f, this, Looper.getMainLooper())
             }
             dangNghe = true
+            lucBatDau = SystemClock.elapsedRealtime(); lucThuTai = lucBatDau
+            LoTrinh.batDauChuyen()
+            khoaCpu = (getSystemService(Context.POWER_SERVICE) as PowerManager)
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "muoi:chuyen_di").apply { setReferenceCounted(false); acquire(12 * 3600_000L) }
+            dongHo.postDelayed(nhip, 2000)
             TrangThai.loi.value = null
             TrangThai.dangChay.value = true
         } catch (e: SecurityException) {
@@ -122,13 +176,14 @@ class ChuyenDiService : Service(), LocationListener {
         // Đang có GPS tốt (dưới 5 giây) thì bỏ qua vị trí kém chính xác từ mạng, tránh chấm xe nhảy lung tung.
         if (!laGps && lucCoGps != 0L && viTri.elapsedRealtimeNanos - lucCoGps < 5_000_000_000L) return
         TrangThai.viTri.value = viTri
-        LoTrinh.khiCoViTri(viTri)?.let { giong?.noi(it) }
+        if (viTri.hasSpeed() && viTri.hasAccuracy() && viTri.accuracy <= 60) lucTot = viTri.elapsedRealtimeNanos / 1_000_000
         canhBao(viTri)
+        try { LoTrinh.khiCoViTri(viTri)?.let { noiThuong(it, 60_000) } } catch (e: Exception) { }
     }
 
     /** Đưa vị trí vào bộ tính; điều gì cần nói thì đọc lên. */
     private fun canhBao(l: Location) {
-        val dc = dongCo ?: return
+        val dc = layDongCo() ?: return
         val d = Diem(
             lat = l.latitude, lon = l.longitude,
             tocDoKmh = if (l.hasSpeed()) l.speed * 3.6 else null,
@@ -138,17 +193,10 @@ class ChuyenDiService : Service(), LocationListener {
             thu = GIO_VN.run { timeInMillis = System.currentTimeMillis(); (get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7 },
             phut = GIO_VN.run { get(java.util.Calendar.HOUR_OF_DAY) * 60 + get(java.util.Calendar.MINUTE) },
         )
-        val suKien = try { dc.xuLy(d) } catch (e: Exception) { emptyList() }
+        val suKien = try { dc.xuLy(d) } catch (e: Exception) { dongCo = khoDangDung?.let { DongCo(it) }; emptyList() }
         TrangThai.tinhHinh.value = dc.tinhHinh
-        for (s in suKien) when (s) {
-            is SuKien.CameraPhiaTruoc -> giong?.noi(cauNoi.camera(s), gap = s.buoc == 2)
-            is SuKien.QuaTocDo -> giong?.noi(cauNoi.tocDo(s), gap = s.gap)
-            is SuKien.NgaTuPhiaTruoc -> giong?.noi(cauNoi.ngaTu(s))
-            is SuKien.SapQuaToc -> giong?.noi(cauNoi.sapQuaToc(s))
-            is SuKien.VaoKhuDanCu -> giong?.noi(cauNoi.vaoKhuDanCu(s))
-            is SuKien.LuuYPhiaTruoc -> giong?.noi(cauNoi.luuY(s))
-            is SuKien.VaoDoanCam -> giong?.noi(cauNoi.doanCam(s), gap = s.doan.loai == "cam_o_to")
-        }
+        val now = SystemClock.elapsedRealtime()
+        for (c in suKien.map { cauNoi.cho(it, now) }.sortedByDescending { it.uuTien }) giong?.noi(c)
     }
 
     // Khi người dùng tắt/bật GPS giữa chuyến: không văng app (Android cũ đòi có các hàm này).
@@ -163,13 +211,20 @@ class ChuyenDiService : Service(), LocationListener {
     override fun onDestroy() {
         if (dangNghe) gps.removeUpdates(this)
         dangNghe = false
+        dongHo.removeCallbacks(nhip)
+        try { khoaCpu?.release() } catch (e: Exception) { }
+        TrangThai.amLuongTat.value = false
         TrangThai.dangChay.value = false
         TrangThai.tinhHinh.value = null
         // Chào tạm biệt rồi mới tắt giọng (đợi 3 giây cho nói xong).
-        val g = giong; giong = null
+        val g = giong
         if (g != null) {
-            if (daChao) g.noi(cauNoi.ketThuc())
-            android.os.Handler(Looper.getMainLooper()).postDelayed({ g.tat() }, 3000)
+            if (biTat) Handler(Looper.getMainLooper()).postDelayed({ giong = null; g.tat() }, 15_000)   // chờ nói xong câu báo bị tắt
+            else {
+                giong = null
+                if (daChao) g.noiCuoi(cauNoi.ketThuc())
+                Handler(Looper.getMainLooper()).postDelayed({ g.tat() }, 3500)
+            }
         }
         super.onDestroy()
     }

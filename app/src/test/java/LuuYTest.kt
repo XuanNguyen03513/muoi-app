@@ -128,13 +128,13 @@ class LuuYTest {
 
     @Test fun cho_nhacDungCau_vaKhongNhacNgoaiGio() {
         val k = khoLuuY(diem("c", "cho", "Chợ Thử", 2000, -40))
-        val ev = chay(DongCo(k), 0, 2500, phut = 420) { 30.0 }.filter { it.second is SuKien.LuuYPhiaTruoc }
+        val ev = chay(DongCo(k), 0, 2500, phut = 420) { 40.0 }.filter { it.second is SuKien.LuuYPhiaTruoc }
         assertEquals(1, ev.size)
         assertEquals("Phía trước khoảng 500 mét có Chợ Thử, đông người, anh đi chậm.", CauNoi().luuY(ev[0].second as SuKien.LuuYPhiaTruoc))
-        assertEquals(0, chay(DongCo(k), 0, 2500, phut = 21 * 60) { 30.0 }.count { it.second is SuKien.LuuYPhiaTruoc })
+        assertEquals(0, chay(DongCo(k), 0, 2500, phut = 21 * 60) { 40.0 }.count { it.second is SuKien.LuuYPhiaTruoc })
         // Trường: Chủ nhật không nhắc.
         val kt = khoLuuY(diem("t", "truong", "", 2000, 0))
-        assertEquals(0, chay(DongCo(kt), 0, 2500, thu = 6) { 30.0 }.count { it.second is SuKien.LuuYPhiaTruoc })
+        assertEquals(0, chay(DongCo(kt), 0, 2500, thu = 6) { 40.0 }.count { it.second is SuKien.LuuYPhiaTruoc })
     }
 
     @Test fun truongDuongSongSong_hoacSauLung_khongNhac() {

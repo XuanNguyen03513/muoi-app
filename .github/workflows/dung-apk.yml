@@ -44,10 +44,18 @@ jobs:
               curl -sfL -o "$RUNNER_TEMP/du_lieu/tram/$T/$F" "https://raw.githubusercontent.com/XuanNguyen03513/muoi-data/main/du_lieu/$T/$F" || true
             done
           done
+          # Bản đầy đủ 4 tỉnh để lái thử trọn các tuyến thật.
+          for T in ha-noi ninh-binh phu-tho tuyen-quang; do
+            mkdir -p "$RUNNER_TEMP/day_du/$T"
+            for F in camera.json toc_do.json.gz bien_cam.json tram.json doan_cam.json; do
+              curl -sfL -o "$RUNNER_TEMP/day_du/$T/$F" "https://raw.githubusercontent.com/XuanNguyen03513/muoi-data/main/du_lieu/$T/$F" || true
+            done
+          done
+          echo "MUOI_DAY_DU=$RUNNER_TEMP/day_du" >> "$GITHUB_ENV"
           echo "MUOI_DU_LIEU=$RUNNER_TEMP/du_lieu" >> "$GITHUB_ENV"
 
       - name: Thử bộ tính cảnh báo
-        run: gradle --no-daemon testReleaseUnitTest -i | grep -E "Camera:|Tốc độ:|Nạp |Khớp |khach=|Tìm đường:|Ngã tư:|Trạm:|Đoạn cấm:|FAILED|PASSED|tests completed" || true
+        run: gradle --no-daemon testReleaseUnitTest -i | grep -E "Camera:|Tốc độ:|Nạp |Khớp |khach=|Tìm đường:|Ngã tư:|Trạm:|Đoạn cấm:|Lái thử:|FAILED|PASSED|tests completed" || true
 
       - name: Kết quả thử (dừng nếu có bài hỏng)
         run: gradle --no-daemon testReleaseUnitTest
