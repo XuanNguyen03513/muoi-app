@@ -73,7 +73,7 @@ class TramTest {
         assertEquals(540, ev[0].second.denPhut)
         val cau = CauNoi().doanCam(ev[0].second)
         println("Đoạn cấm: $cau")
-        assertTrue(cau, cau == "Anh ơi, Đường Thử cấm ô tô, cấm đến 9 giờ. Anh tìm chỗ quay ra nhé.")
+        assertTrue(cau, cau == "Anh ơi, Đường Thử cấm ô tô, cấm đến 9 giờ. Anh xem biển giúp em.")
         assertEquals(" (6:00–9:00 thứ 2–6)", MoTaGio.ngan(gio))
     }
 
