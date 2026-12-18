@@ -103,11 +103,6 @@ class KhoDuLieu(
     }
 
     private fun khoa(lat: Double, lon: Double) = Math.floor(lat * 100).toLong() * 100000 + Math.floor(lon * 100).toLong()
-
-    companion object {
-        fun gop(cac: List<KhoDuLieu>) = KhoDuLieu(cac.flatMap { it.cameras }, cac.flatMap { it.doan }, cac.flatMap { it.bienCam },
-            cac.flatMap { it.tram }, cac.flatMap { it.doanCam }, cac.flatMap { it.luuY })
-    }
 }
 
 /** Đọc các tệp dữ liệu (định dạng do xu_ly/cap_nhat.py của kho muoi-data xuất ra). */
@@ -182,13 +177,15 @@ object DocDuLieu {
 class TaiDuLieu(private val thuMuc: File) {
     val goc = "https://raw.githubusercontent.com/XuanNguyen03513/muoi-data/main/"
 
-    class KetQua(val khuVuc: List<String>, val soCamera: Int, val capNhatLuc: String, val loi: String?)
+    class KetQua(val khuVuc: List<String>, val soCamera: Int, val capNhatLuc: String, val loi: String?, val coMoi: Boolean = false)
+
+    private var coMoi = false
 
     fun capNhat(coWifi: Boolean): KetQua {
         thuMuc.mkdirs()
         val loi = ArrayList<String>()
         val mucLuc = try {
-            tai(goc + "du_lieu/muc_luc.json").also { File(thuMuc, "muc_luc.json").writeBytes(it) }
+            tai(goc + "du_lieu/muc_luc.json").also { JSONObject(it.toString(Charsets.UTF_8)); File(thuMuc, "muc_luc.json").writeBytes(it) }
         } catch (e: Exception) {
             loi.add("không tải được mục lục (${e.javaClass.simpleName})")
             File(thuMuc, "muc_luc.json").takeIf { it.exists() }?.readBytes()
@@ -217,7 +214,7 @@ class TaiDuLieu(private val thuMuc: File) {
                 loi.add("$ma: ${e.message ?: e.javaClass.simpleName}")
             }
         }
-        return KetQua(ten, soCam, ml.optString("cap_nhat_luc"), loi.takeIf { it.isNotEmpty() }?.joinToString("; "))
+        return KetQua(ten, soCam, ml.optString("cap_nhat_luc"), loi.takeIf { it.isNotEmpty() }?.joinToString("; "), coMoi)
     }
 
     private fun taiNeuKhac(duongDan: String, sha: String, dich: File, duocTaiNang: Boolean) {
@@ -229,11 +226,15 @@ class TaiDuLieu(private val thuMuc: File) {
         val tam = File(dich.parentFile, dich.name + ".tam")
         tam.writeBytes(du)
         if (!tam.renameTo(dich)) { dich.delete(); tam.renameTo(dich) }
+        coMoi = true
     }
 
     /** Đọc mọi tỉnh đã có trên máy thành một kho. */
     fun docTatCa(): KhoDuLieu {
-        val cac = thuMuc.listFiles()?.filter { it.isDirectory }.orEmpty().map { tm ->
+        // Gom danh sách rồi mới lập chỉ mục một lần: nạp nhanh hơn, đỡ tốn bộ nhớ.
+        val cam0 = ArrayList<Camera>(); val td0 = ArrayList<DoanDuong>(); val bc0 = ArrayList<DiemCam>()
+        val tr0 = ArrayList<Tram>(); val dc0 = ArrayList<DoanCam>(); val ly0 = ArrayList<DiemLuuY>()
+        for (tm in thuMuc.listFiles()?.filter { it.isDirectory }.orEmpty()) {
             val cam = File(tm, "camera.json").takeIf { it.exists() }?.let {
                 try { DocDuLieu.camera(it.readText()) } catch (e: Exception) { emptyList() }
             }.orEmpty()
@@ -249,9 +250,9 @@ class TaiDuLieu(private val thuMuc: File) {
             val dc = File(tm, "doan_cam.json").takeIf { it.exists() }?.let {
                 try { DocTramDuong.doanCam(it.readText()) } catch (e: Exception) { emptyList() }
             }.orEmpty()
-            KhoDuLieu(cam, td, bc, tr, dc, ly)
+            cam0 += cam; td0 += td; bc0 += bc; tr0 += tr; dc0 += dc; ly0 += ly
         }
-        return KhoDuLieu.gop(cac)
+        return KhoDuLieu(cam0, td0, bc0, tr0, dc0, ly0)
     }
 
     private fun tai(url: String): ByteArray {

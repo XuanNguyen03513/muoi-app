@@ -227,6 +227,11 @@ fun ManHinhChinh() {
             bayGio = SystemClock.elapsedRealtimeNanos()
             gpsBat = gpsDangBat(ngu)
             ganDung = chiViTriGanDung(ngu)
+            // Anh vừa cấp quyền trong Cài đặt rồi quay lại: bỏ dòng báo đỏ và lấy vị trí ngay.
+            if (!coQuyen && coQuyenViTri(ngu)) {
+                coQuyen = true; canMoCaiDatApp = false
+                if (canhBao == LOI_QUYEN) canhBao = null
+            }
             tietKiemPin = biTietKiemPin(ngu)
         }
     }

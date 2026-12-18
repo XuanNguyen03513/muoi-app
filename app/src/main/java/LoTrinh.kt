@@ -79,6 +79,8 @@ object LoTrinh {
     }
 
     fun xoaDiemDung(i: Int) {
+        // Xóa điểm đã tới: số điểm đã qua cũng giảm, nếu không điểm dừng kế tiếp bị bỏ sót.
+        if (i < TrangThai.diemDungDaQua.value) TrangThai.diemDungDaQua.value--
         TrangThai.diemDung.value = TrangThai.diemDung.value.filterIndexed { k, _ -> k != i }
         tinhLai()
     }

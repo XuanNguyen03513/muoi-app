@@ -71,7 +71,7 @@ object DuLieuChung {
                     if (kq.loi == null) {     // còn lỗi thì lần mở app sau thử lại, không chờ 12 giờ
                         app.getSharedPreferences("cai_dat", 0).edit().putLong(LAN_KIEM_TRA, System.currentTimeMillis()).apply()
                     }
-                    k = tai.docTatCa()
+                    if (kq.coMoi || (k.cameras.isEmpty() && k.doan.isEmpty())) k = tai.docTatCa()
                     datKho(k, kq)
                 }
             } catch (e: Throwable) {
