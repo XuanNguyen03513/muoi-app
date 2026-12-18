@@ -115,6 +115,16 @@ object TramTrenDuong {
         return tot.map { (id, v) -> TramTrenTuyen(theoId.getValue(id), v.second) }.sortedBy { it.cachDauM }
     }
 
+    /** Đoạn gần điểm này nhất có thuộc cao tốc (cả nhánh lên xuống) không. */
+    fun gocCaoToc(kho: KhoDuLieu, la: Double, lo: Double): Boolean {
+        var gan = 10.0; var r = false
+        for (d in kho.doanGan(la, lo)) for (i in 1 until d.lat.size) {
+            val m = HinhHoc.toiDoan(la, lo, d.lat[i - 1] / 1e5, d.lon[i - 1] / 1e5, d.lat[i] / 1e5, d.lon[i] / 1e5).first
+            if (m < gan) { gan = m; r = d.loaiDuong == 0 }
+        }
+        return r
+    }
+
     /** Điểm trên tuyến có nằm trên làn chính đường cao tốc không (theo gói tốc độ; không có gói thì coi là không). */
     fun laCaoToc(kho: KhoDuLieu, la: Double, lo: Double): Boolean {
         var gan = 20.0; var caoToc = false
@@ -174,6 +184,7 @@ class NhacDoanCam(private val kho: KhoDuLieu) {
             if (!c.apDung(d.thu, d.phut)) continue
             val chiu = (if (c.loai == "cam_o_to") 10.0 else 15.0) + minOf(d.saiSoM, if (c.loai == "cam_o_to") 15.0 else 20.0)
             val (doc, xuoi) = viTri(c, d, chiu) ?: continue
+            if (c.loai == "cam_o_to" && !chacDangTrenDuongCam(c, d)) continue
             val (n0, docTruoc) = khop[c.id] ?: (0 to Double.NaN)
             // Xe phải tiến dọc đoạn (theo chiều đang đi) so với lần trước.
             val tien = docTruoc.isNaN() || (if (xuoi) doc > docTruoc else doc < docTruoc)
@@ -194,6 +205,27 @@ class NhacDoanCam(private val kho: KhoDuLieu) {
         dangTrong = trong
         ra?.let { daNhac[it.doan.id] = it.doan }
         return ra
+    }
+
+    /**
+     * Đường cấm ô tô hay nằm sát đường ô tô (làn xe máy trên cầu Thăng Long cách làn ô tô 1–2 m).
+     * Có đường ô tô khác chạy sát bên thì coi như xe đang ở đường đó, không báo: báo nhầm "cấm ô tô" trên cầu rất nguy hiểm.
+     */
+    private fun chacDangTrenDuongCam(c: DoanCam, d: Diem): Boolean {
+        if (kho.doan.isEmpty()) return true
+        fun cachCam(la: Double, lo: Double) = (1 until c.la.size).minOf { HinhHoc.toiDoan(la, lo, c.la[it - 1], c.lo[it - 1], c.la[it], c.lo[it]).first }
+        val cach = cachCam(d.lat, d.lon)
+        for (x in kho.doanGan(d.lat, d.lon)) for (i in 1 until x.lat.size) {
+            val aLa = x.lat[i - 1] / 1e5; val aLo = x.lon[i - 1] / 1e5; val bLa = x.lat[i] / 1e5; val bLo = x.lon[i] / 1e5
+            val (m, h) = HinhHoc.toiDoan(d.lat, d.lon, aLa, aLo, bLa, bLo)
+            if (m > cach + 10) continue
+            val l = HinhHoc.lech(d.huong!!, h)
+            if (minOf(l, 180 - l) > 35) continue
+            if (c.gio == null && x.loaiDuong <= 3) return false                     // sát đường lớn: gần như chắc là làn xe máy bên cạnh
+            val (pLa, pLo) = HinhHoc.chieu(d.lat, d.lon, aLa, aLo, bLa, bLo)
+            if (cachCam(pLa, pLo) > 3 && m < cach + 5) return false                 // đường khác, không phải chính đường cấm này
+        }
+        return true
     }
 
     /** (vị trí dọc đoạn tính từ điểm đầu, xe đi xuôi chiều vẽ?) nếu xe đang ở trên đoạn và đúng chiều; ngược lại null. */
@@ -253,9 +285,11 @@ object DocLuuY {
  * Xe ra xa hơn 1,5 km thì quên, lần sau quay lại vẫn được nhắc.
  */
 class NhacLuuY(private val kho: KhoDuLieu) {
+    companion object { const val TOC_DO_NHAC = 35.0 }
     private val daNhac = HashMap<String, DiemLuuY>()
     private var truoc = HashMap<String, Double>()
     private var giam = HashMap<String, Int>()
+    private var lucNoi = Long.MIN_VALUE / 2
 
     fun xuLy(d: Diem, coHuong: Boolean): SuKien.LuuYPhiaTruoc? {
         daNhac.values.removeAll { HinhHoc.khoangCach(d.lat, d.lon, it.lat, it.lon) > 1500 }
@@ -280,6 +314,10 @@ class NhacLuuY(private val kho: KhoDuLieu) {
         }
         truoc = moiTruoc; giam = moiGiam
         val (p, m) = tot ?: return null
+        // Nội thành gần như chỗ nào cũng có trường: xe đang chậm thì không cần nhắc, và hai lần nhắc cách nhau ít nhất 2 phút.
+        // Chưa nhắc thì chưa đánh dấu: xe tăng tốc mà trường còn ở phía trước thì vẫn được nhắc.
+        if ((d.tocDoKmh ?: 0.0) < TOC_DO_NHAC || d.lucMs - lucNoi < 120_000) return null
+        lucNoi = d.lucMs
         daNhac[p.id] = p
         return SuKien.LuuYPhiaTruoc(p, m.toInt())
     }

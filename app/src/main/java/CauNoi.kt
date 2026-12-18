@@ -182,11 +182,11 @@ class CauNoi(private val ngauNhien: java.util.Random = java.util.Random()) {
     /** Câu nói kèm mức ưu tiên và hạn chót phải bắt đầu nói. Dùng chung cho xe thật và lái thử. */
     fun cho(s: SuKien, now: Long): CauCho = when (s) {
         is SuKien.CameraPhiaTruoc -> when (s.buoc) {
-            2 -> CauCho(camera(s), 3, now + 4000)
+            2 -> CauCho(camera(s), 3, now + 5000)
             1 -> CauCho(camera(s), 2, now + 6000)
             else -> CauCho(camera(s), 0, now + 2000)
         }
-        is SuKien.QuaTocDo -> CauCho(tocDo(s), if (s.gap) 3 else 2, now + 4000)
+        is SuKien.QuaTocDo -> CauCho(tocDo(s), if (s.gap) 3 else 2, now + 6000)
         is SuKien.NgaTuPhiaTruoc -> CauCho(ngaTu(s), 2, now + 6000)
         is SuKien.VaoDoanCam -> CauCho(doanCam(s), if (s.doan.loai == "cam_o_to") 3 else 2, now + 8000)
         is SuKien.SapQuaToc -> CauCho(sapQuaToc(s), 1, now + 3000)
@@ -231,7 +231,7 @@ class CauNoi(private val ngauNhien: java.util.Random = java.util.Random()) {
     }
     /**
      * Vào đoạn cấm: "Bắt đầu đoạn cấm vượt, dài khoảng 2 ki lô mét." /
-     * "Anh ơi, đây là đường cấm ô tô, cấm đến 9 giờ. Anh tìm chỗ quay ra nhé."
+     * "Anh ơi, đây là đường cấm ô tô, cấm đến 9 giờ. Anh xem biển giúp em."
      */
     fun doanCam(s: SuKien.VaoDoanCam): String {
         val gio = s.denPhut?.let { ", cấm đến " + chuGio(it) } ?: ""
@@ -249,7 +249,7 @@ class CauNoi(private val ngauNhien: java.util.Random = java.util.Random()) {
                 Regex("(?iu)^(đường|phố|ngõ|ngách|hẻm|cầu)\\s").containsMatchIn(t) -> t
                 else -> "đường $t"
             }
-            "Anh ơi, $ten cấm ô tô$gio. Anh tìm chỗ quay ra nhé."
+            "Anh ơi, $ten cấm ô tô$gio. Anh xem biển giúp em."
         }
     }
 

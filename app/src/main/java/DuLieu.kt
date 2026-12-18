@@ -288,6 +288,15 @@ object HinhHoc {
     /** Độ lệch giữa hai hướng, 0..180. */
     fun lech(a: Double, b: Double): Double { val d = Math.abs(a - b) % 360; return if (d > 180) 360 - d else d }
 
+    /** Điểm trên đoạn thẳng AB gần điểm đã cho nhất. */
+    fun chieu(lat: Double, lon: Double, aLat: Double, aLon: Double, bLat: Double, bLon: Double): Pair<Double, Double> {
+        val kx = M_MOI_DO_KINH * cos(Math.toRadians(lat))
+        val dx = (bLon - aLon) * kx; val dy = (bLat - aLat) * M_MOI_DO_VI
+        val dd = dx * dx + dy * dy
+        val t = if (dd == 0.0) 0.0 else (((lon - aLon) * kx * dx + (lat - aLat) * M_MOI_DO_VI * dy) / dd).coerceIn(0.0, 1.0)
+        return (aLat + (bLat - aLat) * t) to (aLon + (bLon - aLon) * t)
+    }
+
     /** Khoảng cách từ điểm tới đoạn thẳng AB (mét) và hướng của AB. */
     fun toiDoan(lat: Double, lon: Double, aLat: Double, aLon: Double, bLat: Double, bLon: Double): Pair<Double, Double> {
         val kx = M_MOI_DO_KINH * cos(Math.toRadians(lat))

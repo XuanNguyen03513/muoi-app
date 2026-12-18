@@ -55,7 +55,7 @@ class TinhHinh(
  * Vượt giới hạn liên tục 2 giây thì nhắc; còn vượt thì 30 giây nhắc lại (15 giây nếu vượt quá 20 km/h, nhắc gấp).
  * Sang đường giới hạn thấp hơn mà vẫn vượt thì nhắc ngay sau 2 giây.
  */
-class DongCo(private val kho: KhoDuLieu) {
+class DongCo(private val kho: KhoDuLieu, private val nguongDoiTang: Double = 60.0) {
     private class TheoDoi(var buocDaBao: Int = 0, var ganNhatM: Double = Double.MAX_VALUE, var daBaoQua: Boolean = false)
 
     private val theoDoi = HashMap<String, TheoDoi>()
@@ -65,6 +65,7 @@ class DongCo(private val kho: KhoDuLieu) {
     private var lucBatDauVuot: Long? = null
     private var lucNhacTocDo: Long? = null
     private var lanDoanKhac = 0
+    private var bangChungKhacTang = 0.0
     private var lucBatDauSat: Long? = null
     private var daNhacSapToi: Int? = null          // giới hạn đã nhắc "sắp tới"
     private var lucNhacSapToi: Long? = null
@@ -101,10 +102,10 @@ class DongCo(private val kho: KhoDuLieu) {
         lucDiemTruoc = d.lucMs
         if (doan != null && d.tocDoKmh != null) {
             val vuot = tocDo - doan.gioiHan
-            // Nhắc sớm khi tới sát giới hạn. Nhắc lại khi: sang đường có giới hạn khác (cách lần trước ít nhất 1 phút),
+            // Nhắc sớm khi tới sát giới hạn. Nhắc lại khi: sang đường giới hạn thấp hơn (sau ít nhất 1 phút) hoặc cao hơn (3 phút),
             // hoặc đã giảm dưới giới hạn trừ 10 và cách lần trước ít nhất 3 phút (đi phố dừng-chạy không bị nhắc mỗi ngã tư).
             val tuLanTruoc = d.lucMs - (lucNhacSapToi ?: Long.MIN_VALUE / 2)
-            if (daNhacSapToi != null && ((daNhacSapToi != doan.gioiHan && tuLanTruoc >= 60_000) || (vuot < -10 && tuLanTruoc >= 180_000))) daNhacSapToi = null
+            if (daNhacSapToi != null && ((doan.gioiHan < daNhacSapToi!! && tuLanTruoc >= 60_000) || (doan.gioiHan > daNhacSapToi!! && tuLanTruoc >= 180_000) || (vuot < -10 && tuLanTruoc >= 180_000))) daNhacSapToi = null
             if (vuot >= -5 && vuot <= 0.5) {
                 val bd = lucBatDauSat ?: d.lucMs.also { lucBatDauSat = it }
                 if (d.lucMs - bd >= 2000 && daNhacSapToi == null) {
@@ -146,7 +147,7 @@ class DongCo(private val kho: KhoDuLieu) {
             // Đã ra xa chỗ gần nhất hơn 300 m (quay đầu, đi vòng): coi như chưa báo, để lần quay lại vẫn được báo.
             if (m > td.ganNhatM + 300) { td.ganNhatM = m; td.buocDaBao = 0; td.daBaoQua = false }
             val lech = if (coHuong) HinhHoc.lech(d.huong!!, HinhHoc.huong(d.lat, d.lon, c.lat, c.lon)) else 180.0
-            // Phía trước: lệch hướng nhỏ VÀ cách đường thẳng trước đầu xe không quá 120 m
+            // Phía trước: lệch hướng nhỏ VÀ cách đường thẳng trước đầu xe không quá 60 m (45 m khi đã gần)
             // (bớt báo nhầm camera ở đường song song).
             val lechNgangM = m * Math.sin(Math.toRadians(lech))
             val phiaTruoc = coHuong && lech <= (if (m < 80) 60.0 else 35.0) && lechNgangM <= (if (m <= 200) LECH_GAN_M else LECH_XA_M)
@@ -175,6 +176,8 @@ class DongCo(private val kho: KhoDuLieu) {
                 else -> 0
             }
             if (buoc <= theoDoi.getValue(k.id).buocDaBao) continue
+            // Phố dày camera: còn camera khác ở gần hơn thì khoan báo xa, tới lượt sẽ báo.
+            if (buoc == 1 && phia.any { it.second < m - 80 }) continue
             theoDoi.getValue(k.id).buocDaBao = buoc
             // Nhiều camera cùng một ngã tư: nói một lần. Camera khác loại (tốc độ, đèn đỏ) thì vẫn báo riêng.
             for (x in ganDay) if (x !== k && (x.loai == k.loai || x.loai == "giam_sat") &&
@@ -186,7 +189,8 @@ class DongCo(private val kho: KhoDuLieu) {
         vuaQua?.let { if (phia.none { p -> p.second <= nguongXa }) ra.add(it) }
 
         // ---- Ngã tư phía trước: biển cấm rẽ, cấm quay đầu, làn chỉ để rẽ ----
-        ngaTu.xuLy(d, coHuong)?.let { ra.add(it) }
+        val trenCaoToc = doan != null && doan.loaiDuong == 0 && !doan.laNhanh
+        ngaTu.xuLy(d, coHuong, if (doan == null) null else doan.loaiDuong == 0)?.let { ra.add(it) }
         doanCam.xuLy(d, coHuong)?.let { ra.add(it) }
         val nt = ngaTu.dangToi?.let { (diem, m) ->
             MoTaNgaTu.ngan(diem, diem.cam.filter { it.apDung(d.thu, d.phut) }) + " · " + m + " m"
@@ -207,7 +211,6 @@ class DongCo(private val kho: KhoDuLieu) {
 
         // ---- Trường học, chợ phía trước ----
         // Trên làn chính cao tốc (kể cả đường trên cao) thì trường, chợ ở đường bên dưới không liên quan: không nhắc.
-        val trenCaoToc = doan != null && doan.loaiDuong == 0 && !doan.laNhanh
         luuY.xuLy(d, coHuong && !trenCaoToc)?.let { ra.add(it) }
 
         val dc = doanCam.dangTrong?.let { (dc, con) ->
@@ -255,6 +258,7 @@ class DongCo(private val kho: KhoDuLieu) {
         var tot: DoanDuong? = null; var diemTot = Double.MAX_VALUE
         val gioiHanM = 25.0 + (d.saiSoM - 10).coerceIn(0.0, 15.0)
         val cu = doanHienTai
+        var thoCungTang = Double.MAX_VALUE; var thoKhacTang = Double.MAX_VALUE; var khacTang: DoanDuong? = null
         for (doan in kho.doanGan(d.lat, d.lon)) {
             var nho = Double.MAX_VALUE
             for (i in 1 until doan.lat.size) {
@@ -268,6 +272,10 @@ class DongCo(private val kho: KhoDuLieu) {
                 nho = minOf(nho, m + lech * 0.3 + (if (doan.laNhanh) 8 else 0))
             }
             if (nho == Double.MAX_VALUE) continue
+            if (cu != null) {
+                if ((doan.loaiDuong == 0) == (cu.loaiDuong == 0)) thoCungTang = minOf(thoCungTang, nho)
+                else if (nho < thoKhacTang) { thoKhacTang = nho; khacTang = doan }
+            }
             // Xe đi liền mạch: ưu tiên đoạn đang đi và đoạn nối vào nó. Đang trên cao tốc/đường trên cao mà
             // nhảy xuống đường chạy song song bên dưới (hoặc ngược lại) thì phải chắc hơn mới đổi.
             if (cu != null) nho += when {
@@ -278,11 +286,21 @@ class DongCo(private val kho: KhoDuLieu) {
             }
             if (nho < diemTot) { diemTot = nho; tot = doan }
         }
+        // Đường trên cao và đường bên dưới chạy song song (Vành đai 3): một lần đo không phân biệt được,
+        // nên cộng dồn bằng chứng qua nhiều giây. Chạy nhanh hơn hẳn giới hạn đường dưới cũng là một bằng chứng.
+        val kt = khacTang
+        if (cu == null || kt == null || tot == null || (tot.loaiDuong == 0) != (cu.loaiDuong == 0)) bangChungKhacTang = 0.0
+        else {
+            val v = d.tocDoKmh ?: 0.0
+            val them = if (kt.loaiDuong == 0 && v > cu.gioiHan + 10 && v <= kt.gioiHan + 5) 5.0 else 0.0
+            bangChungKhacTang = maxOf(0.0, bangChungKhacTang + thoCungTang - thoKhacTang - 1 + them)
+            if (bangChungKhacTang > nguongDoiTang) { bangChungKhacTang = 0.0; lanDoanKhac = 1; return kt }
+        }
         return tot
     }
 
     companion object {
-        const val LECH_XA_M = 120.0
-        const val LECH_GAN_M = 60.0
+        const val LECH_XA_M = 60.0
+        const val LECH_GAN_M = 45.0
     }
 }

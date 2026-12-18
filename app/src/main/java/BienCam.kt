@@ -67,7 +67,8 @@ object DocBienCam {
                 cam.add(LuatCam(loai, gio, c.optString("vao", "")))
             }
             val ml = o.optJSONArray("lan")
-            val lan = ml?.let { a -> (0 until a.length()).map { a.getString(it) } }
+            // Bản đồ ghi ngược (làn ngoài cùng bên phải "chỉ rẽ trái"): bỏ, không hướng dẫn sai làn.
+            val lan = ml?.let { a -> (0 until a.length()).map { a.getString(it) } }?.takeUnless(MoTaNgaTu::lanVoLy)
             ra.add(
                 DiemCam(
                     o.getString("id"), o.getDouble("lat"), o.getDouble("lon"),
@@ -92,7 +93,15 @@ class NhacNgaTu(private val kho: KhoDuLieu) {
     /** Ngã tư xe đang đi tới (đã có biển cấm hoặc mũi tên làn) và số mét còn lại, để hiện lên màn hình. */
     var dangToi: Pair<DiemCam, Int>? = null; private set
 
-    fun xuLy(d: Diem, coHuong: Boolean): SuKien.NgaTuPhiaTruoc? {
+    private val tang = HashMap<String, Boolean>()
+    /** Đoạn dẫn vào ngã tư này có nằm trên cao tốc / đường trên cao không. */
+    private fun laCaoToc(c: DiemCam) = tang.getOrPut(c.id) {
+        val n = c.laDuong.size
+        TramTrenDuong.gocCaoToc(kho, (c.laDuong[n - 1] + c.laDuong[n - 2]) / 2, (c.loDuong[n - 1] + c.loDuong[n - 2]) / 2)
+    }
+
+    /** trenCao: xe đang trên cao tốc/đường trên cao (null = chưa rõ). Ngã tư ở tầng đường khác thì không nhắc. */
+    fun xuLy(d: Diem, coHuong: Boolean, trenCao: Boolean? = null): SuKien.NgaTuPhiaTruoc? {
         dangToi = null
         daNhac.values.removeAll { HinhHoc.khoangCach(d.lat, d.lon, it.lat, it.lon) > 1000 }
         if (!coHuong || d.huong == null) { lanKhop.clear(); return null }
@@ -104,6 +113,7 @@ class NhacNgaTu(private val kho: KhoDuLieu) {
         var tot: Pair<DiemCam, Double>? = null
         for (c in kho.bienCamGan(d.lat, d.lon)) {
             val conLai = conLai(c, d, chiu) ?: continue
+            if (trenCao != null && laCaoToc(c) != trenCao) continue
             val cam = c.cam.filter { it.apDung(d.thu, d.phut) }
             if (cam.isEmpty() && (c.lan == null || MoTaNgaTu.lanChiRe(c.lan).first.isEmpty())) continue   // không có gì để nói
             val n = (lanKhop[c.id] ?: 0) + 1
@@ -179,6 +189,13 @@ object MoTaNgaTu {
         i == n - 1 -> "làn phải cùng"
         n == 3 -> "làn giữa"
         else -> "làn thứ ${i + 1} tính từ trái"
+    }
+
+    fun lanVoLy(lan: List<String>): Boolean {
+        if (lan.size < 2) return false
+        val dau = huong(lan.first()); val cuoi = huong(lan.last())
+        fun chi(x: Set<String>, phia: String) = x.all { it.endsWith(phia) && !it.startsWith("merge") }
+        return (chi(cuoi, "left") && !chi(dau, "left")) || (chi(dau, "right") && !chi(cuoi, "right"))
     }
 
     private fun soChu(k: Int) = when (k) { 2 -> "hai"; 3 -> "ba"; 4 -> "bốn"; else -> "$k" }
