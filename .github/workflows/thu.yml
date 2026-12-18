@@ -1,0 +1,41 @@
+# Chỉ chạy thử trên nhánh "thu": không dựng APK, không ra bản mới.
+name: Lái thử
+on:
+  push:
+    branches: [thu]
+permissions:
+  contents: read
+concurrency:
+  group: lai-thu
+  cancel-in-progress: true
+jobs:
+  thu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+      - name: Tải dữ liệu 4 tỉnh
+        run: |
+          for T in ha-noi ninh-binh phu-tho tuyen-quang; do
+            mkdir -p "$RUNNER_TEMP/day_du/$T" "$RUNNER_TEMP/du_lieu/tram/$T"
+            for F in camera.json toc_do.json.gz bien_cam.json tram.json doan_cam.json; do
+              curl -sfL -o "$RUNNER_TEMP/day_du/$T/$F" "https://raw.githubusercontent.com/XuanNguyen03513/muoi-data/main/du_lieu/$T/$F" || true
+            done
+            cp "$RUNNER_TEMP/day_du/$T/tram.json" "$RUNNER_TEMP/day_du/$T/doan_cam.json" "$RUNNER_TEMP/du_lieu/tram/$T/" || true
+          done
+          cp -r "$RUNNER_TEMP/day_du/ha-noi" "$RUNNER_TEMP/du_lieu/ha-noi"
+          echo "MUOI_DU_LIEU=$RUNNER_TEMP/du_lieu" >> "$GITHUB_ENV"
+          echo "MUOI_DAY_DU=$RUNNER_TEMP/day_du" >> "$GITHUB_ENV"
+      - name: Chạy mọi bài thử
+        run: |
+          set -o pipefail
+          gradle --no-daemon testReleaseUnitTest -i > kq.txt 2>&1 && KQ=0 || KQ=1
+          grep -E "Lái thử:|Tốc độ:|Trạm:|Đoạn cấm:|Ngã tư:|^e: |FAILED|AssertionError|Exception:|LaiThuTest.kt|tests completed|BUILD " kq.txt | head -400
+          exit $KQ
