@@ -184,6 +184,8 @@ class NhacDoanCam(private val kho: KhoDuLieu) {
             if (!c.apDung(d.thu, d.phut)) continue
             val chiu = (if (c.loai == "cam_o_to") 10.0 else 15.0) + minOf(d.saiSoM, if (c.loai == "cam_o_to") 15.0 else 20.0)
             val (doc, xuoi) = viTri(c, d, chiu) ?: continue
+            // Đường cấm ô tô cả ngày là ngõ nhỏ, lối đi bộ, làn xe máy: xe chạy trên 45 km/h thì chắc chắn không ở đó.
+            if (c.loai == "cam_o_to" && c.gio == null && (d.tocDoKmh ?: 0.0) > 45) continue
             if (c.loai == "cam_o_to" && !chacDangTrenDuongCam(c, d)) continue
             val (n0, docTruoc) = khop[c.id] ?: (0 to Double.NaN)
             // Xe phải tiến dọc đoạn (theo chiều đang đi) so với lần trước.
@@ -192,7 +194,7 @@ class NhacDoanCam(private val kho: KhoDuLieu) {
             moi[c.id] = n to doc
             if (n >= 2 && (trong == null || c.loai == "cam_o_to")) trong = c to (if (xuoi) c.tong - doc else doc).toInt()
             if (c.id in daNhac) continue
-            val canKhop = if (c.loai == "cam_o_to") 3 else 2
+            val canKhop = if (c.loai != "cam_o_to") 2 else if (c.gio == null) 8 else 3
             if (n < canKhop) continue
             val tuDau = if (xuoi) doc else c.tong - doc
             if (c.loai == "cam_vuot" && tuDau > 150) { daNhac[c.id] = c; continue }   // đã đi giữa đoạn từ trước: không nhắc

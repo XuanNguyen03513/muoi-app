@@ -115,6 +115,8 @@ class CauNoi(private val ngauNhien: java.util.Random = java.util.Random()) {
 
     fun tocDo(s: SuKien.QuaTocDo): String {
         val uoc = if (s.laUocTinh) ", theo luật chung" else ""
+        // Có hai đường chạy sát nhau, GPS không biết chắc xe ở đường nào: nói thật, không quả quyết.
+        s.gioiHanKia?.let { return if (it > s.gioiHan) "Anh xem biển giúp em, đường này có thể chỉ ${s.gioiHan}, đường sát bên $it." else "Anh xem biển giúp em, giới hạn có thể là ${s.gioiHan}." }
         if (s.gap) return chon("toc_gap", listOf(
             "Anh ơi chậm lại! Giới hạn ${s.gioiHan}$uoc.",
             "Quá nhanh anh ơi! Đường này ${s.gioiHan}$uoc.",

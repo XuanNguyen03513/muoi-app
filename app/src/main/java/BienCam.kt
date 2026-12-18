@@ -94,6 +94,7 @@ class NhacNgaTu(private val kho: KhoDuLieu) {
     var dangToi: Pair<DiemCam, Int>? = null; private set
 
     private val tang = HashMap<String, Boolean>()
+    private var vuaNoi: Pair<String, DiemCam>? = null
     /** Đoạn dẫn vào ngã tư này có nằm trên cao tốc / đường trên cao không. */
     private fun laCaoToc(c: DiemCam) = tang.getOrPut(c.id) {
         val n = c.laDuong.size
@@ -127,8 +128,13 @@ class NhacNgaTu(private val kho: KhoDuLieu) {
         }
         lanKhop = moi
         tot?.let { dangToi = it.first to it.second.toInt() }
-        ketQua?.let { daNhac[it.diem.id] = it.diem }
-        return ketQua
+        val kq = ketQua ?: return null
+        daNhac[kq.diem.id] = kq.diem
+        // Một ngã tư lớn thường có hai, ba nút trên bản đồ: cùng nội dung và sát nhau thì chỉ nói một lần.
+        val chu = (if (kq.cam.isEmpty()) "" else MoTaNgaTu.moTaCam(kq.cam, kq.diem.ten)) + "|" + (kq.lan?.let { MoTaNgaTu.lanChiRe(it).first.joinToString() } ?: "")
+        val trung = vuaNoi?.let { (c, dt) -> c == chu && HinhHoc.khoangCach(dt.lat, dt.lon, kq.diem.lat, kq.diem.lon) < (if (kq.cam.isEmpty()) 150 else 60) } ?: false
+        vuaNoi = chu to kq.diem
+        return if (trung) null else kq
     }
 
     /** Số mét còn lại tới ngã tư nếu xe đang ở trên đoạn dẫn vào và đúng chiều; ngược lại null. */
