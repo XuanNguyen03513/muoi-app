@@ -13,7 +13,7 @@ import java.io.File
 class LaiThuTest {
     private class Kq {
         var km = 0.0; val dem = java.util.TreeMap<String, Int>(); var noiMs = 0L; var tongMs = 0L; var chamNhat = 0L
-        var bo = 0; var ngat = 0; var soXet = 0; var saiGioiHan = 0; var quaSai = 0
+        var bo = 0; var ngat = 0; var soXet = 0; var saiGioiHan = 0; var quaSai = 0; var khongChac = 0
         var camThat = 0; val sot = ArrayList<String>(); val camNham = ArrayList<String>(); val cau = ArrayList<String>(); val boChu = ArrayList<String>()
         var nangNhatMs = 0.0
     }
@@ -89,7 +89,8 @@ class LaiThuTest {
                     if (HinhHoc.khoangCach(x.lat, x.lon, c.camera.lat, c.camera.lon) <= 80) baoGan.add(x.id)
                 if (c is SuKien.CameraPhiaTruoc && c.buoc <= 2 && camTuyen.none { HinhHoc.khoangCach(it.camera.lat, it.camera.lon, c.camera.lat, c.camera.lon) <= 80 })
                     k.camNham.add("b${c.buoc} km ${"%.1f".format(viTri / 1000)} còn ${c.khoangCachM} m ${c.camera.moTa}")
-                if (c is SuKien.QuaTocDo && bot >= 5) {
+                if (c is SuKien.QuaTocDo && c.gioiHanKia != null) k.khongChac++
+                else if (c is SuKien.QuaTocDo && bot >= 5) {
                     k.quaSai++
                     if (k.quaSai <= 6 && !im) println("Lái thử:   quá tốc độ SAI ở km ${"%.1f".format(viTri / 1000)}: xe ${v.toInt()}, Muối tưởng ${c.gioiHan}, thật ${gh[o]} (loại ${that[o]?.loaiDuong})")
                 }
@@ -105,7 +106,7 @@ class LaiThuTest {
         if (im) return k
         println("Lái thử: $ten giới hạn-$bot: ${"%.0f".format(k.km)} km, ${t / 60000} phút · " +
             "${k.cau.size} câu (${"%.1f".format(k.cau.size * 10 / k.km)} câu/10 km, nói ${k.noiMs * 100 / t}% thời gian) · bỏ ${k.bo} · ngắt ${k.ngat} · chậm nhất ${k.chamNhat / 1000.0} s")
-        println("Lái thử:   ${k.dem} · giới hạn sai ${"%.1f".format(k.saiGioiHan * 100.0 / maxOf(1, k.soXet))}% · quá tốc độ sai ${k.quaSai} · camera ${k.camThat}, sót ${k.sot.size}, nhầm ${k.camNham.size} · tính nặng nhất ${"%.0f".format(k.nangNhatMs)} ms")
+        println("Lái thử:   ${k.dem} · giới hạn sai ${"%.1f".format(k.saiGioiHan * 100.0 / maxOf(1, k.soXet))}% · quá tốc độ sai ${k.quaSai}, nói không chắc ${k.khongChac} · camera ${k.camThat}, sót ${k.sot.size}, nhầm ${k.camNham.size} · tính nặng nhất ${"%.0f".format(k.nangNhatMs)} ms")
         if (k.sot.isNotEmpty()) println("Lái thử:   SÓT: " + k.sot.take(8).joinToString(" | "))
         if (k.camNham.isNotEmpty()) println("Lái thử:   NHẦM: " + k.camNham.take(8).joinToString(" | "))
         k.cau.filter { it.contains("cấm ô tô") }.take(5).forEach { println("Lái thử:   CẤM Ô TÔ: $it") }
@@ -121,9 +122,9 @@ class LaiThuTest {
         Assume.assumeTrue("không có dữ liệu thật", thuMuc != null && File(thuMuc, "ha-noi/camera.json").exists())
         var camThat = 0; var sot = 0; var quaSai = 0; var xet = 0; var sai = 0; var km = 0.0; val loi = ArrayList<String>()
         for ((ten, toiDa, saiSo) in tuyen) {
-            val k = lai(ten, 60.0, 7.0, toiDa, saiSo, 11)
+            val k = lai(ten, 120.0, 7.0, toiDa, saiSo, 11)
             camThat += k.camThat; sot += k.sot.size; quaSai += k.quaSai; xet += k.soXet; sai += k.saiGioiHan; km += k.km
-            k.cau.take(if (ten == "pho" || ten == "vanh_dai_3") 60 else 12).forEach { println("Lái thử:     $it") }
+            k.cau.take(if (ten == "pho" || ten == "duoi_vanh_dai_3") 45 else 5).forEach { println("Lái thử:     $it") }
             if (k.noiMs * 100 / k.tongMs > 15) loi += "$ten: nói quá nhiều"
             if (k.cau.any { it.contains("cấm ô tô") && !it.contains("cấm đến") }) loi += "$ten: báo nhầm đường cấm ô tô"
         }
@@ -136,11 +137,11 @@ class LaiThuTest {
     /** Vành đai 3: đường trên cao và đường bên dưới trùng nhau trên bản đồ. Thử nhiều ngưỡng, nhiều mức sai số GPS. */
     @Test fun haiTangDuong() {
         Assume.assumeTrue("không có dữ liệu thật", thuMuc != null && File(thuMuc, "ha-noi/camera.json").exists())
-        for (nguong in listOf(30.0, 60.0, 120.0)) for (saiSo in listOf(4.0, 8.0)) {
+        for (nguong in listOf(120.0, 240.0)) for (saiSo in listOf(4.0, 8.0)) {
             val dong = StringBuilder()
             for (ten in listOf("vanh_dai_3", "vanh_dai_3_ve", "duoi_vanh_dai_3")) {
                 val ds = (1L..4L).map { lai(ten, nguong, 7.0, if (ten.startsWith("duoi")) 60.0 else 100.0, saiSo, it, im = true) }
-                dong.append(" $ten: giới hạn sai ${"%.1f".format(ds.sumOf { it.saiGioiHan } * 100.0 / ds.sumOf { it.soXet })}%, hô sai ${ds.sumOf { it.quaSai }};")
+                dong.append(" $ten: giới hạn sai ${"%.1f".format(ds.sumOf { it.saiGioiHan } * 100.0 / ds.sumOf { it.soXet })}%, hô sai ${ds.sumOf { it.quaSai }}, không chắc ${ds.sumOf { it.khongChac }};")
             }
             println("Lái thử: ngưỡng $nguong sai số $saiSo m ·$dong")
         }
@@ -148,7 +149,23 @@ class LaiThuTest {
 
     @Test fun laiSatGioiHan_khongNhacDonDap() {
         Assume.assumeTrue("không có dữ liệu thật", thuMuc != null && File(thuMuc, "ha-noi/camera.json").exists())
-        for ((ten, _, saiSo) in tuyen.filter { !it.first.endsWith("_ve") }) lai(ten, 60.0, 3.0, 120.0, saiSo, 5)
+        for ((ten, _, saiSo) in tuyen.filter { !it.first.endsWith("_ve") }) lai(ten, 120.0, 3.0, 120.0, saiSo, 5)
+    }
+
+    /** Đường trên cao (100) và đường dưới (60) cách nhau 6 m: chạy 75 thì nói "có thể", không quả quyết; chạy 110 thì quả quyết. */
+    @Test fun haiDuongSatNhau_noiKhongChac() {
+        fun duong(loai: Int, gh: Int, lechM: Double) = DoanDuong(loai, gh, 1, gh, IntArray(41) { ((la0 + it * 100 / mDo) * 1e5).toInt() }, IntArray(41) { Math.round((lo0 + lechM / 103_900) * 1e5).toInt() })
+        val k = KhoDuLieu(emptyList(), listOf(duong(1, 60, 0.0), duong(0, 100, 6.0)))
+        fun di(v: Double, lech: Double): List<SuKien.QuaTocDo> {
+            val dc = DongCo(k); val ra = ArrayList<SuKien.QuaTocDo>(); var m = 0.0; var t = 0L
+            while (m < 3000) { ra += dc.xuLy(Diem(la0 + m / mDo, lo0 + lech / 103_900, v, 0.0, t, 5.0)).filterIsInstance<SuKien.QuaTocDo>(); m += v / 3.6; t += 1000 }
+            return ra
+        }
+        for (lech in listOf(1.0, 5.0)) {
+            val a = di(75.0, lech); assertEquals("lệch $lech", 1, a.size); assertTrue(a[0].gioiHanKia != null && a[0].gioiHan == 60)
+        }
+        assertTrue(di(110.0, 5.0).any { it.gioiHanKia == null })
+        assertTrue(CauNoi().tocDo(di(75.0, 1.0)[0]).contains("có thể"))
     }
 
     @Test fun lanBanDoGhiNguoc_boQua() {
