@@ -66,6 +66,7 @@ class DongCo(private val kho: KhoDuLieu, private val nguongDoiTang: Double = 120
     private var lucBatDauVuot: Long? = null
     private var lucNhacTocDo: Long? = null
     private var lanDoanKhac = 0
+    private var mTuLanDo = 0.0                     // quãng đã chạy từ lần cuối nhận ra đường đang đi
     private var bangChungKhacTang = 0.0
     private var satBen: DoanDuong? = null          // đường khác chạy sát bên, kết quả của lần timDoan gần nhất
     private var duongSatBen: DoanDuong? = null
@@ -105,6 +106,12 @@ class DongCo(private val kho: KhoDuLieu, private val nguongDoiTang: Double = 120
         val coHuong = d.huong != null && tocDo >= 8   // dưới 8 km/h hướng GPS rất nhiễu
 
         // ---- Giới hạn tốc độ của đoạn đường đang đi ----
+        // GPS kém kéo dài (sai số 30–60 m): đã chạy 300 m mà chưa dò lại được đường thì bỏ giới hạn cũ, không nhắc theo đường đã rời.
+        if (d.saiSoM <= 30) mTuLanDo = 0.0
+        else {
+            mTuLanDo += tocDo / 3.6 * ((d.lucMs - lucDiemTruoc).coerceIn(0, 5000) / 1000.0)
+            if (mTuLanDo > 300) { doanHienTai = null; lanDoanKhac = 0; duongSatBen = null; duongSatBenCao = null; bangChungKhacTang = 0.0 }
+        }
         if (coHuong && d.saiSoM <= 30) {
             val moi = timDoan(d)
             duongSatBen = satBen; duongSatBenCao = satBenCao

@@ -18,7 +18,7 @@ class HangNoi {
     /** Thêm một câu. Trả về câu phải đọc ngay (ngắt câu đang đọc, nếu có), hoặc null nếu phải chờ. */
     fun them(c: CauCho, now: Long): CauCho? {
         // Bộ đọc bị treo, không báo đã đọc xong: coi như xong, để Muối không im lặng mãi.
-        dang?.let { if (now - batDau > 2 * uocMs(it.chu) + 5000) dang = null }
+        if (biTreo(now)) dang = null
         val d = dang
         if (d != null && c.uuTien >= GAP && d.uuTien < GAP) {
             soNgat++
@@ -28,6 +28,9 @@ class HangNoi {
         cho.add(c)
         return if (d == null) lay(now) else null
     }
+
+    /** Câu đang đọc kéo dài quá mức: bộ đọc đã treo hoặc bị tắt. */
+    fun biTreo(now: Long) = dang?.let { now - batDau > 2 * uocMs(it.chu) + 5000 } ?: false
 
     /** Đọc xong một câu: trả về câu tiếp theo, hoặc null nếu hết. */
     fun xong(now: Long): CauCho? { dang = null; return lay(now) }

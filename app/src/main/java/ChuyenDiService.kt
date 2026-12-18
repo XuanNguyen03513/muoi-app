@@ -39,6 +39,9 @@ class ChuyenDiService : Service(), LocationListener {
     private var daBaoThieu = false
     /** Điện thoại tự tắt Muối giữa chuyến và không cho chạy lại: phải nói cho anh biết. */
     private var biTat = false
+    /** Android vừa tắt Muối rồi tự mở lại: có thể không còn quyền đọc GPS khi app không ở trên màn hình. */
+    private var tuMoLai = false
+    private var loiTinh = 0                        // số lần bộ tính lỗi liên tiếp
     private var khoaCpu: PowerManager.WakeLock? = null
     private val dongHo = Handler(Looper.getMainLooper())
     private val nhip = object : Runnable {
@@ -57,7 +60,8 @@ class ChuyenDiService : Service(), LocationListener {
             TrangThai.loiGiong.value = loi
             if (loi == null && !daChao) {
                 daChao = true
-                noiThuong(if (biTat) "Điện thoại vừa tắt Muối. Em không cảnh báo được nữa, khi dừng xe anh mở lại app giúp em." else cauNoi.chao(), 60_000)
+                noiThuong(if (biTat) "Điện thoại vừa tắt Muối. Em không cảnh báo được nữa, khi dừng xe anh mở lại app giúp em."
+                    else if (tuMoLai) "Điện thoại vừa tắt Muối, em đã chạy lại. Khi dừng xe anh mở app Muối lên giúp em." else cauNoi.chao(), 60_000)
             }
         }
         DuLieuChung.napNeuCan(this)
@@ -71,13 +75,16 @@ class ChuyenDiService : Service(), LocationListener {
     private fun layDongCo(): DongCo? {
         val k = DuLieuChung.kho ?: return dongCo
         if (k.cameras.isEmpty() && k.doan.isEmpty()) return dongCo
-        if (k !== khoDangDung) { khoDangDung = k; dongCo = DongCo(k) }
+        // Đang đi mà có dữ liệu mới: chuyến sau mới dùng, để không quên camera đang theo dõi. Trừ khi bộ đang dùng còn thiếu.
+        val cu = khoDangDung
+        if (cu == null || (k !== cu && (cu.cameras.isEmpty() || cu.doan.isEmpty()))) { khoDangDung = k; dongCo = DongCo(k) }
         return dongCo
     }
 
     /** Mỗi 2 giây: mất GPS, thiếu dữ liệu, âm lượng tắt thì báo. Muối không được im lặng mà không nói lý do. */
     private fun kiemTra() {
         val now = SystemClock.elapsedRealtime()
+        giong?.kiemTra()
         canhGps.kiemTra(now, lucBatDau, lucTot)?.let { noiThuong(it, 20_000) }
         if (now - (lucTot ?: now) > 6000) TrangThai.tinhHinh.value = null      // không để thông tin cũ trên màn hình
         val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -108,7 +115,7 @@ class ChuyenDiService : Service(), LocationListener {
             dungHan()
             return START_NOT_STICKY
         }
-        if (!dangNghe) batDauNgheGps()
+        if (!dangNghe) { tuMoLai = intent == null; batDauNgheGps() }
         return START_STICKY
     }
 
@@ -193,7 +200,11 @@ class ChuyenDiService : Service(), LocationListener {
             thu = GIO_VN.run { timeInMillis = System.currentTimeMillis(); (get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7 },
             phut = GIO_VN.run { get(java.util.Calendar.HOUR_OF_DAY) * 60 + get(java.util.Calendar.MINUTE) },
         )
-        val suKien = try { dc.xuLy(d) } catch (e: Exception) { dongCo = khoDangDung?.let { DongCo(it) }; emptyList() }
+        val suKien = try { dc.xuLy(d).also { loiTinh = 0 } } catch (e: Exception) {
+            dongCo = khoDangDung?.let { DongCo(it) }
+            if (++loiTinh == 5) noiThuong("Em đang bị lỗi, tạm thời không cảnh báo được. Anh tự để ý biển báo và camera.", 60_000)
+            emptyList()
+        }
         TrangThai.tinhHinh.value = dc.tinhHinh
         val now = SystemClock.elapsedRealtime()
         for (c in suKien.map { cauNoi.cho(it, now) }.sortedByDescending { it.uuTien }) giong?.noi(c)
