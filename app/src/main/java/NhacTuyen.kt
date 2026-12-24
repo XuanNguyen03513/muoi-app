@@ -42,8 +42,9 @@ class NhacTuyen(private val kho: KhoDuLieu) {
     var dangDi: TuyenCam? = null; private set
 
     fun xuLy(d: Diem, coHuong: Boolean): SuKien.TrenTuyenCamera? {
-        val giay = (d.lucMs - lucTruoc).coerceIn(0, 5000) / 1000.0
-        if (d.lucMs - lucTruoc > 10_000 || d.lucMs < lucTruoc) { lien.clear(); dangDi = null }
+        val dut = d.lucMs - lucTruoc > 10_000 || d.lucMs < lucTruoc     // mới chạy, hoặc mất vị trí một lúc: đếm lại từ đầu
+        val giay = if (dut) 0.0 else minOf(d.lucMs - lucTruoc, 5000L) / 1000.0
+        if (dut) { lien.clear(); dangDi = null }
         if (d.lucMs < lucTruoc) lucNoi = Long.MIN_VALUE / 2     // đồng hồ bị chỉnh lùi
         lucTruoc = d.lucMs
         val buoc = (d.tocDoKmh ?: 0.0) / 3.6 * giay

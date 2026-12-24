@@ -183,10 +183,22 @@ class CauNoi(private val ngauNhien: java.util.Random = java.util.Random()) {
         return ra
     }
 
+    private val lucNoiDu = HashMap<String, Long>()   // loại camera -> lúc nói câu gần đầy đủ lần cuối
+
+    /** Đoạn camera dày: trong 90 giây sau một câu đầy đủ, camera cùng loại chỉ nói "Camera phạt nguội, 200 mét." */
+    fun cameraGan(s: SuKien.CameraPhiaTruoc, now: Long): String {
+        if (s.oDuongDuoi || s.camera.tinCay == "thap") return camera(s)
+        val truoc = lucNoiDu[s.camera.loai]
+        if (truoc != null && now - truoc in 0 until 90_000)
+            return "${tenLoai(s.camera.loai).replaceFirstChar { it.uppercase() }}, ${lamTronMet(s.khoangCachM)} mét."
+        lucNoiDu[s.camera.loai] = now
+        return camera(s)
+    }
+
     /** Câu nói kèm mức ưu tiên và hạn chót phải bắt đầu nói. Dùng chung cho xe thật và lái thử. */
     fun cho(s: SuKien, now: Long): CauCho = when (s) {
         is SuKien.CameraPhiaTruoc -> when (s.buoc) {
-            2 -> CauCho(camera(s), if (s.oDuongDuoi) 2 else 3, now + 5000)
+            2 -> CauCho(cameraGan(s, now), if (s.oDuongDuoi) 2 else 3, now + 5000)
             1 -> CauCho(camera(s), 2, now + 6000)
             else -> CauCho(camera(s), 0, now + 2000)
         }
