@@ -29,6 +29,9 @@ class NhacTuyenTest {
         assertTrue(dc.tinhHinh.tuyenCam!!.startsWith("Quốc lộ 2"))
     }
 
+    @Test fun tuyenItCamera_nhacMotLan() =
+        assertEquals(1, nhac(chay(DongCo(KhoDuLieu(emptyList(), emptyList(), tuyenCam = listOf(ql(so = 1)))), 44_000.0)).size)
+
     @Test fun duongSongSong100m_khongNhac() =
         assertEquals(0, nhac(chay(DongCo(KhoDuLieu(emptyList(), emptyList(), tuyenCam = listOf(ql()))), 5_000.0, lechDong = 100.0)).size)
 
@@ -63,6 +66,16 @@ class NhacTuyenTest {
         assertTrue(noi("toc_do", "cao", 31_000).chu.contains("giữ tốc độ"))          // loại khác: nói đủ
         assertTrue(noi("giam_sat", "thap", 32_000).chu.contains("chưa chắc chắn"))   // điểm chưa chắc: vẫn nói rõ
         assertTrue(noi("giam_sat", "cao", 95_000).chu.contains("đúng làn"))
+    }
+
+    @Test fun lanRe_loiDanChiNoiMotLan() {
+        val cn = CauNoi()
+        val diem = DiemCam("t", la0, lo0, doubleArrayOf(la0 - 0.01, la0), doubleArrayOf(lo0, lo0), "Phố Thử", emptyList(), listOf("left", "through", "through"))
+        fun noi(t: Long) = cn.cho(SuKien.NgaTuPhiaTruoc(diem, 300, emptyList(), listOf("left", "through", "through"), null), t).chu
+        assertTrue(noi(1_000_000).contains("tránh làn đó"))
+        val sau = noi(1_060_000)
+        assertTrue(sau, sau.contains("chỉ rẽ trái") && !sau.contains("tránh"))
+        assertTrue(noi(1_300_000).contains("tránh làn đó"))
     }
 
     @Test fun docTep_boTuyenKhongCoHinh() {
