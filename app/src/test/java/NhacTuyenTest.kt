@@ -54,6 +54,17 @@ class NhacTuyenTest {
         assertTrue(cn.tuyenCamera(SuKien.TrenTuyenCamera(ql(so = 1))).startsWith("bố cu Hải ơi, Quốc lộ 2 có camera"))
     }
 
+    @Test fun cameraDay_cauSauNganLai_nhungVanBaoDu() {
+        val cn = CauNoi()
+        fun noi(loai: String, tin: String, t: Long) = cn.cho(SuKien.CameraPhiaTruoc(Camera("c", la0, lo0, loai, tin, ""), 200, 2), t)
+        assertTrue(noi("giam_sat", "cao", 1000).chu.contains("đúng làn"))
+        val ngan = noi("giam_sat", "cao", 30_000)
+        assertEquals("Camera phạt nguội, 200 mét.", ngan.chu); assertEquals(3, ngan.uuTien)
+        assertTrue(noi("toc_do", "cao", 31_000).chu.contains("giữ tốc độ"))          // loại khác: nói đủ
+        assertTrue(noi("giam_sat", "thap", 32_000).chu.contains("chưa chắc chắn"))   // điểm chưa chắc: vẫn nói rõ
+        assertTrue(noi("giam_sat", "cao", 95_000).chu.contains("đúng làn"))
+    }
+
     @Test fun docTep_boTuyenKhongCoHinh() {
         val ds = DocTuyenCam.doc("""{"tuyen":[{"ma":"ql2","ten":"Quốc lộ 2","so_vi_tri":5,"hinh":["_p~iF~ps|U_ulLnnqC"]},{"ma":"x","ten":"X","so_vi_tri":1,"hinh":[]},{"ma":"y","ten":"Y","so_vi_tri":1}]}""")
         assertEquals(listOf("ql2"), ds.map { it.ma })
