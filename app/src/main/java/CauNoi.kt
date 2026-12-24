@@ -10,6 +10,7 @@ enum class CheDo { HAI_HUOC, THUONG, NGHIEM_TUC }
  * Mỗi tình huống có nhiều câu, chọn ngẫu nhiên và không lặp lại câu vừa nói.
  */
 class CauNoi(private val ngauNhien: java.util.Random = java.util.Random()) {
+    private val DAN_LAN = Regex(", đi thẳng thì anh tránh (các )?làn đó")
     var cheDo = CheDo.THUONG
     var coKhach = false
     private val vuaNoi = HashMap<String, Int>()
@@ -183,6 +184,18 @@ class CauNoi(private val ngauNhien: java.util.Random = java.util.Random()) {
         return ra
     }
 
+    private var lucDanLan = Long.MIN_VALUE / 2
+
+    /** Lời dặn "đi thẳng thì anh tránh làn đó" chỉ nói một lần trong 3 phút; biển cấm và làn thì lần nào cũng nói đủ. */
+    fun ngaTuGon(s: SuKien.NgaTuPhiaTruoc, now: Long): String {
+        val day = ngaTu(s)
+        val gon = day.replace(DAN_LAN, "")
+        if (gon == day) return day
+        if (now - lucDanLan in 0 until 180_000) return gon
+        lucDanLan = now
+        return day
+    }
+
     private val lucNoiDu = HashMap<String, Long>()   // loại camera -> lúc nói câu gần đầy đủ lần cuối
 
     /** Đoạn camera dày: trong 90 giây sau một câu đầy đủ, camera cùng loại chỉ nói "Camera phạt nguội, 200 mét." */
@@ -203,7 +216,7 @@ class CauNoi(private val ngauNhien: java.util.Random = java.util.Random()) {
             else -> CauCho(camera(s), 0, now + 2000)
         }
         is SuKien.QuaTocDo -> CauCho(tocDo(s), if (s.gap) 3 else 2, now + 6000)
-        is SuKien.NgaTuPhiaTruoc -> CauCho(ngaTu(s), 2, now + 6000)
+        is SuKien.NgaTuPhiaTruoc -> CauCho(ngaTuGon(s, now), 2, now + 6000)
         is SuKien.VaoDoanCam -> CauCho(doanCam(s), if (s.doan.loai == "cam_o_to") 3 else 2, now + 8000)
         is SuKien.SapQuaToc -> CauCho(sapQuaToc(s), 1, now + 3000)
         is SuKien.VaoKhuDanCu -> CauCho(vaoKhuDanCu(s), 1, now + 8000)

@@ -30,7 +30,7 @@ object DocTuyenCam {
 
 /**
  * Nhắc khi xe đã đi trên tuyến có camera được 300 m liền (cắt ngang qua tuyến thì không nhắc).
- * Đi tiếp trên tuyến đó thì cứ 20 km nhắc lại một lần. Hai tuyến khác nhau nhắc cách nhau ít nhất 1 phút.
+ * Đi tiếp trên tuyến đó thì cứ 20 km nhắc lại một lần (100 km nếu tuyến chỉ có một, hai vị trí). Hai tuyến khác nhau nhắc cách nhau ít nhất 1 phút.
  */
 class NhacTuyen(private val kho: KhoDuLieu) {
     private val lien = HashMap<String, Double>()          // mã tuyến -> số mét vừa đi liền trên tuyến
@@ -66,7 +66,7 @@ class NhacTuyen(private val kho: KhoDuLieu) {
         val chac = khop.values.filter { lien.getValue(it.ma) >= DI_LIEN_M }.sortedByDescending { it.soViTri }
         dangDi = chac.firstOrNull()
         if (d.lucMs - lucNoi < 60_000) return null
-        val t = chac.firstOrNull { (tuLanNhac[it.ma] ?: Double.MAX_VALUE) >= NHAC_LAI_M } ?: return null
+        val t = chac.firstOrNull { (tuLanNhac[it.ma] ?: Double.MAX_VALUE) >= (if (it.nhieu) NHAC_LAI_M else NHAC_LAI_IT_M) } ?: return null
         tuLanNhac[t.ma] = 0.0
         lucNoi = d.lucMs
         return SuKien.TrenTuyenCamera(t)
@@ -75,5 +75,6 @@ class NhacTuyen(private val kho: KhoDuLieu) {
     companion object {
         const val DI_LIEN_M = 300.0
         const val NHAC_LAI_M = 20_000.0
+        const val NHAC_LAI_IT_M = 100_000.0      // tuyến chỉ có một, hai vị trí: nhắc nhiều thành phiền
     }
 }
