@@ -63,16 +63,16 @@ object DuLieuChung {
             val tai = TaiDuLieu(File(app.filesDir, "du_lieu"))
             try {
                 var k = kho
-                if (k == null) { k = tai.docTatCa(); if (k.cameras.isNotEmpty() || k.doan.isNotEmpty()) datKho(k, null) }
+                if (k == null) { k = tai.docTatCa(); if (k.cameras.isNotEmpty() || k.doan.isNotEmpty()) datKho(k, null, tai.lucCapNhat()) }
                 val lanTruoc = app.getSharedPreferences("cai_dat", 0).getLong(LAN_KIEM_TRA, 0)
-                if (batBuocKiemTra || k.doan.isEmpty() || k.bienCam.isEmpty() || k.tram.isEmpty() || System.currentTimeMillis() - lanTruoc > 12 * 3600_000L) {
+                if (batBuocKiemTra || k.doan.isEmpty() || k.bienCam.isEmpty() || k.tram.isEmpty() || k.tuyenCam.isEmpty() || System.currentTimeMillis() - lanTruoc > 12 * 3600_000L) {
                     TrangThai.moTaDuLieu.value = "Đang tải dữ liệu mới…"
                     val kq = tai.capNhat(coWifi(app))
                     if (kq.loi == null) {     // còn lỗi thì lần mở app sau thử lại, không chờ 12 giờ
                         app.getSharedPreferences("cai_dat", 0).edit().putLong(LAN_KIEM_TRA, System.currentTimeMillis()).apply()
                     }
                     if (kq.coMoi || (k.cameras.isEmpty() && k.doan.isEmpty())) k = tai.docTatCa()
-                    datKho(k, kq)
+                    datKho(k, kq, tai.lucCapNhat())
                 }
             } catch (e: Throwable) {
                 TrangThai.moTaDuLieu.value = "Lỗi dữ liệu: ${e.javaClass.simpleName}"
@@ -82,10 +82,10 @@ object DuLieuChung {
         }.start()
     }
 
-    private fun datKho(k: KhoDuLieu, kq: TaiDuLieu.KetQua?) {
+    private fun datKho(k: KhoDuLieu, kq: TaiDuLieu.KetQua?, lucCapNhat: String?) {
         kho = k
         TrangThai.cameras.value = k.cameras
-        val luc = kq?.capNhatLuc?.let { chuoiNgay(it) }
+        val luc = lucCapNhat?.let { chuoiNgay(it) }
         TrangThai.moTaDuLieu.value = buildString {
             append("${k.cameras.size} camera · ${k.doan.size / 1000} nghìn đoạn đường")
             if (k.bienCam.isNotEmpty()) append(" · ${k.bienCam.size} ngã tư có biển/làn")
