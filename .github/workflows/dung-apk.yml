@@ -47,7 +47,7 @@ jobs:
           # Bản đầy đủ 4 tỉnh để lái thử trọn các tuyến thật.
           for T in ha-noi ninh-binh phu-tho tuyen-quang; do
             mkdir -p "$RUNNER_TEMP/day_du/$T"
-            for F in camera.json toc_do.json.gz bien_cam.json tram.json doan_cam.json; do
+            for F in camera.json toc_do.json.gz bien_cam.json tram.json doan_cam.json tuyen.json; do
               curl -sfL -o "$RUNNER_TEMP/day_du/$T/$F" "https://raw.githubusercontent.com/XuanNguyen03513/muoi-data/main/du_lieu/$T/$F" || true
             done
           done
