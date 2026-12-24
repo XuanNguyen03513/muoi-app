@@ -110,6 +110,7 @@ class LaiThuTest {
         if (k.sot.isNotEmpty()) println("Lái thử:   SÓT: " + k.sot.take(8).joinToString(" | "))
         if (k.camNham.isNotEmpty()) println("Lái thử:   NHẦM: " + k.camNham.take(8).joinToString(" | "))
         k.cau.filter { it.contains("cấm ô tô") }.take(5).forEach { println("Lái thử:   CẤM Ô TÔ: $it") }
+        k.cau.filter { it.contains("chưa biết đúng chỗ") || it.contains("bên dưới có") }.take(12).forEach { println("Lái thử:   TUYẾN: $it") }
         if (k.boChu.isNotEmpty()) println("Lái thử:   BỎ: " + k.boChu.take(6).joinToString(" | "))
         return k
     }
