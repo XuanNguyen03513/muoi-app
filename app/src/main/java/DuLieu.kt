@@ -45,6 +45,7 @@ class KhoDuLieu(
     val tram: List<Tram> = emptyList(),
     val doanCam: List<DoanCam> = emptyList(),
     val luuY: List<DiemLuuY> = emptyList(),
+    val tuyenCam: List<TuyenCam> = emptyList(),
 ) {
     private val oCamera = HashMap<Long, MutableList<Camera>>()
     private val oDoan = HashMap<Long, MutableList<DoanDuong>>()
@@ -52,6 +53,7 @@ class KhoDuLieu(
     private val oTram = HashMap<Long, MutableList<Tram>>()
     private val oDoanCam = HashMap<Long, MutableList<DoanCam>>()
     private val oLuuY = HashMap<Long, MutableList<DiemLuuY>>()
+    private val oTuyen = HashMap<Long, MutableList<ManhTuyen>>()
 
     init {
         for (c in cameras) oCamera.getOrPut(khoa(c.lat, c.lon)) { ArrayList(2) }.add(c)
@@ -74,6 +76,18 @@ class KhoDuLieu(
         }
         for (t in tram) oTram.getOrPut(khoa(t.lat, t.lon)) { ArrayList(2) }.add(t)
         for (p in luuY) oLuuY.getOrPut(khoa(p.lat, p.lon)) { ArrayList(2) }.add(p)
+        for (t in tuyenCam) for ((la, lo) in t.hinh) {
+            val m = ManhTuyen(t, la, lo)
+            val daGan = HashSet<Long>()
+            for (i in la.indices) {
+                daGan.add(khoa(la[i] / 1e5, lo[i] / 1e5))
+                if (i > 0) {
+                    val n = 1 + (HinhHoc.khoangCach(la[i - 1] / 1e5, lo[i - 1] / 1e5, la[i] / 1e5, lo[i] / 1e5) / 500).toInt()
+                    for (k in 1 until n) daGan.add(khoa((la[i - 1] + (la[i] - la[i - 1]) * k.toDouble() / n) / 1e5, (lo[i - 1] + (lo[i] - lo[i - 1]) * k.toDouble() / n) / 1e5))
+                }
+            }
+            for (k in daGan) oTuyen.getOrPut(k) { ArrayList(2) }.add(m)
+        }
         for (c in doanCam) {
             val daGan = HashSet<Long>()
             for (i in c.la.indices) {
@@ -92,6 +106,7 @@ class KhoDuLieu(
     fun doanGan(lat: Double, lon: Double): List<DoanDuong> = lanCan(oDoan, lat, lon).distinct()
     fun bienCamGan(lat: Double, lon: Double): List<DiemCam> = lanCan(oBienCam, lat, lon).distinct()
     fun tramGan(lat: Double, lon: Double): List<Tram> = lanCan(oTram, lat, lon)
+    fun tuyenGan(lat: Double, lon: Double): List<ManhTuyen> = lanCan(oTuyen, lat, lon).distinct()
     fun luuYGan(lat: Double, lon: Double): List<DiemLuuY> = lanCan(oLuuY, lat, lon)
     fun doanCamGan(lat: Double, lon: Double): List<DoanCam> = lanCan(oDoanCam, lat, lon).distinct()
 
@@ -210,6 +225,9 @@ class TaiDuLieu(private val thuMuc: File) {
                 if (tepTram.isNotEmpty()) taiNeuKhac(tepTram, k.getString("sha256_tram"), File(tm, "tram.json"), true)
                 val tepDoan = k.optString("tep_doan_cam")
                 if (tepDoan.isNotEmpty()) taiNeuKhac(tepDoan, k.getString("sha256_doan_cam"), File(tm, "doan_cam.json"), true)
+                // Tuyến có camera chỉ biết số km: để nhắc theo tuyến.
+                val tepTuyen = k.optString("tep_tuyen")
+                if (tepTuyen.isNotEmpty()) taiNeuKhac(tepTuyen, k.getString("sha256_tuyen"), File(tm, "tuyen.json"), true)
             } catch (e: Exception) {
                 loi.add("$ma: ${e.message ?: e.javaClass.simpleName}")
             }
@@ -234,6 +252,7 @@ class TaiDuLieu(private val thuMuc: File) {
         // Gom danh sách rồi mới lập chỉ mục một lần: nạp nhanh hơn, đỡ tốn bộ nhớ.
         val cam0 = ArrayList<Camera>(); val td0 = ArrayList<DoanDuong>(); val bc0 = ArrayList<DiemCam>()
         val tr0 = ArrayList<Tram>(); val dc0 = ArrayList<DoanCam>(); val ly0 = ArrayList<DiemLuuY>()
+        val tc0 = ArrayList<TuyenCam>()
         for (tm in thuMuc.listFiles()?.filter { it.isDirectory }.orEmpty()) {
             val cam = File(tm, "camera.json").takeIf { it.exists() }?.let {
                 try { DocDuLieu.camera(it.readText()) } catch (e: Exception) { emptyList() }
@@ -250,10 +269,18 @@ class TaiDuLieu(private val thuMuc: File) {
             val dc = File(tm, "doan_cam.json").takeIf { it.exists() }?.let {
                 try { DocTramDuong.doanCam(it.readText()) } catch (e: Exception) { emptyList() }
             }.orEmpty()
+            File(tm, "tuyen.json").takeIf { it.exists() }?.let {
+                try { tc0 += DocTuyenCam.doc(it.readText()) } catch (e: Exception) { }
+            }
             cam0 += cam; td0 += td; bc0 += bc; tr0 += tr; dc0 += dc; ly0 += ly
         }
-        return KhoDuLieu(cam0, td0, bc0, tr0, dc0, ly0)
+        return KhoDuLieu(cam0, td0, bc0, tr0, dc0, ly0, tc0)
     }
+
+    /** Lúc máy chủ làm ra bản dữ liệu đang có trên máy (null nếu chưa có). */
+    fun lucCapNhat(): String? = try {
+        JSONObject(File(thuMuc, "muc_luc.json").readText()).optString("cap_nhat_luc").ifEmpty { null }
+    } catch (e: Exception) { null }
 
     private fun tai(url: String): ByteArray {
         val k = URL(url + "?t=" + System.currentTimeMillis() / 600_000).openConnection() as HttpURLConnection

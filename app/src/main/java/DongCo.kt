@@ -16,7 +16,10 @@ class Diem(
 /** Những điều bộ tính muốn Muối nói hoặc hiện lên màn hình. */
 sealed class SuKien {
     /** buoc: 1 = cảnh báo xa (500 m, hoặc 800 m khi trên 90 km/h), 2 = gần (200 m), 3 = vừa qua. */
-    class CameraPhiaTruoc(val camera: Camera, val khoangCachM: Int, val buoc: Int) : SuKien()
+    /** oDuongDuoi: xe đang trên đường trên cao, có đường khác ngay bên dưới, camera đèn đỏ là của ngã tư bên dưới. */
+    class CameraPhiaTruoc(val camera: Camera, val khoangCachM: Int, val buoc: Int, val oDuongDuoi: Boolean = false) : SuKien()
+    /** Xe đang đi trên tuyến có camera mà nguồn chỉ ghi số km, chưa biết đúng chỗ. */
+    class TrenTuyenCamera(val tuyen: TuyenCam) : SuKien()
     /** gioiHanKia: có đường khác chạy sát bên (trên cao / bên dưới) mà GPS không phân biệt được, giới hạn bên đó; null = chắc chắn. */
     class QuaTocDo(val gioiHan: Int, val tocDo: Int, val laUocTinh: Boolean, val gap: Boolean, val gioiHanKia: Int? = null) : SuKien()
     /** Tốc độ đã sát giới hạn (từ giới hạn trừ 5 km/h). */
@@ -41,6 +44,8 @@ class TinhHinh(
     val ngaTu: String? = null,
     /** Dòng "Đoạn cấm vượt · còn 1,2 km" khi xe đang ở trong đoạn cấm. */
     val doanCam: String? = null,
+    /** Dòng "Quốc lộ 2: nhiều camera, chưa rõ chỗ" khi xe đang trên tuyến có camera chỉ biết số km. */
+    val tuyenCam: String? = null,
 )
 
 /**
@@ -85,6 +90,7 @@ class DongCo(private val kho: KhoDuLieu, private val nguongDoiTang: Double = 120
     private var quangNgoaiKdcM = 0.0               // quãng vừa đi ngoài khu đông dân cư
     private var diemTruoc: Diem? = null
     private val luuY = NhacLuuY(kho)
+    private val nhacTuyen = NhacTuyen(kho)
 
     var tinhHinh = TinhHinh(null, false, null, null); private set
 
@@ -172,6 +178,7 @@ class DongCo(private val kho: KhoDuLieu, private val nguongDoiTang: Double = 120
             }
         }
 
+        val trenCaoToc = doan != null && doan.loaiDuong == 0 && !doan.laNhanh
         // ---- Camera phía trước ----
         val nguongXa = if (tocDo > 90) 800.0 else 500.0
         var toi: Camera? = null; var toiM = Double.MAX_VALUE
@@ -225,14 +232,13 @@ class DongCo(private val kho: KhoDuLieu, private val nguongDoiTang: Double = 120
             // Nhiều camera cùng một ngã tư: nói một lần. Camera khác loại (tốc độ, đèn đỏ) thì vẫn báo riêng.
             for (x in ganDay) if (x !== k && (x.loai == k.loai || x.loai == "giam_sat") &&
                 HinhHoc.khoangCach(x.lat, x.lon, k.lat, k.lon) <= 80) theoDoi[x.id]?.let { it.buocDaBao = maxOf(it.buocDaBao, buoc); it.daBaoQua = true }
-            ra.add(0, SuKien.CameraPhiaTruoc(k, m.toInt(), buoc))
+            ra.add(0, SuKien.CameraPhiaTruoc(k, m.toInt(), buoc, k.loai == "den_do" && trenCaoToc && duongSatBen != null))
             break
         }
         // "Đã qua camera": không nói khi phía trước lại sắp có camera khác, hoặc vừa nói chưa tới 1 phút rưỡi.
         vuaQua?.let { if (phia.none { p -> p.second <= nguongXa } && d.lucMs - lucNoiDaQua >= 90_000) { ra.add(it); lucNoiDaQua = d.lucMs } }
 
         // ---- Ngã tư phía trước: biển cấm rẽ, cấm quay đầu, làn chỉ để rẽ ----
-        val trenCaoToc = doan != null && doan.loaiDuong == 0 && !doan.laNhanh
         ngaTu.xuLy(d, coHuong, if (doan == null) null else doan.loaiDuong == 0)?.let { ra.add(it) }
         doanCam.xuLy(d, coHuong)?.let { ra.add(it) }
         val nt = ngaTu.dangToi?.let { (diem, m) ->
@@ -251,6 +257,7 @@ class DongCo(private val kho: KhoDuLieu, private val nguongDoiTang: Double = 120
         }
 
         vungThieu(d, tocDo)?.let { ra.add(it) }
+        nhacTuyen.xuLy(d, coHuong)?.let { ra.add(it) }
 
         // ---- Trường học, chợ phía trước ----
         // Trên làn chính cao tốc (kể cả đường trên cao) thì trường, chợ ở đường bên dưới không liên quan: không nhắc.
@@ -260,7 +267,8 @@ class DongCo(private val kho: KhoDuLieu, private val nguongDoiTang: Double = 120
             (if (dc.loai == "cam_vuot") "Đoạn cấm vượt" else "Đường cấm ô tô") + " · còn " +
                 (if (con >= 1000) String.format(java.util.Locale.US, "%.1f km", con / 1000.0).replace('.', ',') else "$con m")
         }
-        tinhHinh = TinhHinh(doan?.gioiHan, doan?.laUocTinh ?: false, c, c?.let { toiM.toInt() }, nt, dc)
+        tinhHinh = TinhHinh(doan?.gioiHan, doan?.laUocTinh ?: false, c, c?.let { toiM.toInt() }, nt, dc,
+            nhacTuyen.dangDi?.let { it.tenNoi + (if (it.nhieu) ": nhiều camera" else ": có camera") + ", chưa rõ chỗ" })
         return ra
     }
 
@@ -278,11 +286,14 @@ class DongCo(private val kho: KhoDuLieu, private val nguongDoiTang: Double = 120
             else if (kho.doanGan(d.lat, d.lon).isEmpty()) quangKhongDuongM += buocM
             if (quangKhongDuongM >= 2000 && !daBaoKhongDuong) { daBaoKhongDuong = true; daBaoKhongCamera = true; return SuKien.VungThieu("duong") }
         }
-        if (kho.cameras.isEmpty() || daBaoKhongCamera) return null
+        if (kho.cameras.isEmpty()) return null
         quangXetCameraM += buocM
         if (quangXetCameraM < 500) return null
         quangXetCameraM = 0.0
-        if (kho.cameras.all { HinhHoc.khoangCach(d.lat, d.lon, it.lat, it.lon) > 15_000 }) { daBaoKhongCamera = true; return SuKien.VungThieu("camera") }
+        val gan = kho.cameras.minOf { HinhHoc.khoangCach(d.lat, d.lon, it.lat, it.lon) }
+        // Đã vào lại vùng có dữ liệu: lần sau ra vùng thiếu thì nói lại.
+        if (gan < 10_000) daBaoKhongCamera = false
+        if (gan > 15_000 && !daBaoKhongCamera) { daBaoKhongCamera = true; return SuKien.VungThieu("camera") }
         return null
     }
 

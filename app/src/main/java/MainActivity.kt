@@ -735,6 +735,10 @@ private fun BangChuyenDi(
         if (dong.isNotEmpty()) Text(dong.joinToString(" · "), color = Color(0xFF90CAF9), fontSize = 16.sp,
             textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
+    val tcChu = th?.tuyenCam
+    if (dangChay && tcChu != null && cam == null) {
+        Text("📷 " + tcChu, color = Vang, fontSize = 17.sp, textAlign = TextAlign.Center)
+    }
     val dcChu = th?.doanCam
     if (dangChay && dcChu != null) {
         Text("⛔ " + dcChu, color = Color(0xFFFF5252), fontSize = 18.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)

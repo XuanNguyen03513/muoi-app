@@ -10,6 +10,7 @@ enum class CheDo { HAI_HUOC, THUONG, NGHIEM_TUC }
  * Mỗi tình huống có nhiều câu, chọn ngẫu nhiên và không lặp lại câu vừa nói.
  */
 class CauNoi(private val ngauNhien: java.util.Random = java.util.Random()) {
+    private val DAN_LAN = Regex(", đi thẳng thì anh tránh (các )?làn đó")
     var cheDo = CheDo.THUONG
     var coKhach = false
     private val vuaNoi = HashMap<String, Int>()
@@ -59,6 +60,8 @@ class CauNoi(private val ngauNhien: java.util.Random = java.util.Random()) {
         val loai = tenLoai(s.camera.loai)
         val chuaChac = if (s.camera.tinCay == "thap") ", chưa chắc chắn" else ""
         val m = lamTronMet(s.khoangCachM)
+        // Đang trên đường trên cao: vẫn nói (phòng khi GPS nhầm tầng), nhưng nói rõ là của đường bên dưới.
+        if (s.oDuongDuoi && s.buoc <= 2) return "Còn $m mét, đường bên dưới có camera đèn đỏ$chuaChac."
         return when (s.buoc) {
             1 -> chon("cam1", when (cheDoThat) {
                 CheDo.HAI_HUOC -> listOf(
@@ -181,24 +184,60 @@ class CauNoi(private val ngauNhien: java.util.Random = java.util.Random()) {
         return ra
     }
 
+    private var lucDanLan = Long.MIN_VALUE / 2
+
+    /** Lời dặn "đi thẳng thì anh tránh làn đó" chỉ nói một lần trong 3 phút; biển cấm và làn thì lần nào cũng nói đủ. */
+    fun ngaTuGon(s: SuKien.NgaTuPhiaTruoc, now: Long): String {
+        val day = ngaTu(s)
+        val gon = day.replace(DAN_LAN, "")
+        if (gon == day) return day
+        if (now - lucDanLan in 0 until 180_000) return gon
+        lucDanLan = now
+        return day
+    }
+
+    private val lucNoiDu = HashMap<String, Long>()   // loại camera -> lúc nói câu gần đầy đủ lần cuối
+
+    /** Đoạn camera dày: trong 90 giây sau một câu đầy đủ, camera cùng loại chỉ nói "Camera phạt nguội, 200 mét." */
+    fun cameraGan(s: SuKien.CameraPhiaTruoc, now: Long): String {
+        if (s.oDuongDuoi || s.camera.tinCay == "thap") return camera(s)
+        val truoc = lucNoiDu[s.camera.loai]
+        if (truoc != null && now - truoc in 0 until 90_000)
+            return "${tenLoai(s.camera.loai).replaceFirstChar { it.uppercase() }}, ${lamTronMet(s.khoangCachM)} mét."
+        lucNoiDu[s.camera.loai] = now
+        return camera(s)
+    }
+
     /** Câu nói kèm mức ưu tiên và hạn chót phải bắt đầu nói. Dùng chung cho xe thật và lái thử. */
     fun cho(s: SuKien, now: Long): CauCho = when (s) {
         is SuKien.CameraPhiaTruoc -> when (s.buoc) {
-            2 -> CauCho(camera(s), 3, now + 5000)
+            2 -> CauCho(cameraGan(s, now), if (s.oDuongDuoi) 2 else 3, now + 5000)
             1 -> CauCho(camera(s), 2, now + 6000)
             else -> CauCho(camera(s), 0, now + 2000)
         }
         is SuKien.QuaTocDo -> CauCho(tocDo(s), if (s.gap) 3 else 2, now + 6000)
-        is SuKien.NgaTuPhiaTruoc -> CauCho(ngaTu(s), 2, now + 6000)
+        is SuKien.NgaTuPhiaTruoc -> CauCho(ngaTuGon(s, now), 2, now + 6000)
         is SuKien.VaoDoanCam -> CauCho(doanCam(s), if (s.doan.loai == "cam_o_to") 3 else 2, now + 8000)
         is SuKien.SapQuaToc -> CauCho(sapQuaToc(s), 1, now + 3000)
         is SuKien.VaoKhuDanCu -> CauCho(vaoKhuDanCu(s), 1, now + 8000)
         is SuKien.LuuYPhiaTruoc -> CauCho(luuY(s), 1, now + 8000)
         is SuKien.VungThieu -> CauCho(vungThieu(s), 1, now + 60_000)
+        is SuKien.TrenTuyenCamera -> CauCho(tuyenCamera(s), 1, now + 60_000)
+    }
+
+    /** "Bố cu Hải ơi, Quốc lộ 2 có nhiều camera phạt nguội, em chưa biết đúng chỗ nào. Mình giữ đúng tốc độ nhé." */
+    fun tuyenCamera(s: SuKien.TrenTuyenCamera): String {
+        val co = if (s.tuyen.nhieu) "có nhiều camera phạt nguội" else "có camera phạt nguội"
+        val cau = "${s.tuyen.tenNoi} $co, em chưa biết đúng chỗ nào"
+        return when (cheDoThat) {
+            CheDo.HAI_HUOC -> "$biDanh ơi, " + (if (s.tuyen.laCaoToc) cau.replaceFirstChar { it.lowercase() } else cau) + ". Mình giữ đúng tốc độ nhé."
+            CheDo.THUONG -> "$cau. Anh giữ đúng tốc độ nhé."
+            CheDo.NGHIEM_TUC -> "$cau."
+        }
     }
 
     fun vungThieu(s: SuKien.VungThieu): String =
-        if (s.loai == "camera") "Khu vực này em chưa có dữ liệu camera. Em im lặng không có nghĩa là không có camera, anh để ý giúp em."
+        if (s.loai == "camera") "Khu vực này em chưa biết vị trí camera. Em im lặng không có nghĩa là không có camera, anh để ý giúp em."
         else "Khu vực này em chưa có dữ liệu đường, em không cảnh báo được tốc độ và camera."
 
     /** Nhắc sớm: "Anh yêu, nhẹ chân ga, sắp quá tốc độ cho phép 60 ki lô mét trên giờ." */

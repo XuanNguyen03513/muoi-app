@@ -25,7 +25,7 @@ jobs:
         run: |
           for T in ha-noi ninh-binh phu-tho tuyen-quang; do
             mkdir -p "$RUNNER_TEMP/day_du/$T" "$RUNNER_TEMP/du_lieu/tram/$T"
-            for F in camera.json toc_do.json.gz bien_cam.json tram.json doan_cam.json; do
+            for F in camera.json toc_do.json.gz bien_cam.json tram.json doan_cam.json tuyen.json; do
               curl -sfL -o "$RUNNER_TEMP/day_du/$T/$F" "https://raw.githubusercontent.com/XuanNguyen03513/muoi-data/main/du_lieu/$T/$F" || true
             done
             cp "$RUNNER_TEMP/day_du/$T/tram.json" "$RUNNER_TEMP/day_du/$T/doan_cam.json" "$RUNNER_TEMP/du_lieu/tram/$T/" || true
